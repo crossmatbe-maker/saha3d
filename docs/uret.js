@@ -295,41 +295,68 @@ export async function uret(adresMetni, log, R = 400) {
   };
 }
 
-// ---- kayıt (aynı adres ikinci kez anında açılır) --------------------------------
+// ---- kayıt: üretilen her model bu tarayıcıda saklanır ve ana sayfada listelenir ----
 const anahtar = (t) => t.trim().toLowerCase().replace(/\s+/g, ' ');
-function db() { return new Promise((ok, no) => { const r = indexedDB.open('saha3d', 1); r.onupgradeneeded = () => r.result.createObjectStore('sahne'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
-async function oku(k) { try { const d = await db(); return await new Promise((ok) => { const r = d.transaction('sahne').objectStore('sahne').get(k); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch { return null; } }
-async function yaz(k, v) { try { const d = await db(); await new Promise((ok) => { const t = d.transaction('sahne', 'readwrite'); t.objectStore('sahne').put(v, k); t.oncomplete = ok; t.onerror = ok; }); } catch { /* kayıt yoksa da çalışır */ } }
-const sonlar = () => { try { return JSON.parse(localStorage.getItem('saha3d-son') || '[]'); } catch { return []; } };
-const sonEkle = (yazilan, resmi) => { try { localStorage.setItem('saha3d-son', JSON.stringify([{ yazilan, resmi }, ...sonlar().filter((x) => anahtar(x.yazilan) !== anahtar(yazilan))].slice(0, 8))); } catch { /* yok */ } };
+function db() { return new Promise((ok, no) => { const r = indexedDB.open('saha3d', 2); r.onupgradeneeded = () => { for (const n of ['sahne', 'onizleme']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+const istek = (r) => new Promise((ok) => { r.onsuccess = () => ok(r.result ?? null); r.onerror = () => ok(null); });
+async function oku(depo, k) { try { return await istek((await db()).transaction(depo).objectStore(depo).get(k)); } catch { return null; } }
+async function yaz(depo, k, v) { try { const d = await db(); await new Promise((ok) => { const t = d.transaction(depo, 'readwrite'); t.objectStore(depo).put(v, k); t.oncomplete = ok; t.onerror = ok; t.onabort = ok; }); } catch { /* kayıt yoksa da çalışır */ } }
+async function sil(k) { try { const d = await db(); await new Promise((ok) => { const t = d.transaction(['sahne', 'onizleme'], 'readwrite'); t.objectStore('sahne').delete(k); t.objectStore('onizleme').delete(k); t.oncomplete = ok; t.onerror = ok; }); } catch { /* yok */ } }
+async function kayitlar() {
+  try {
+    const d = await db(), t = d.transaction(['sahne', 'onizleme']);
+    const [ks, vs, pk, pv] = await Promise.all([istek(t.objectStore('sahne').getAllKeys()), istek(t.objectStore('sahne').getAll()), istek(t.objectStore('onizleme').getAllKeys()), istek(t.objectStore('onizleme').getAll())]);
+    const res = new Map((pk || []).map((k, i) => [k, pv[i]]));
+    return (ks || []).map((k, i) => ({ k, m: vs[i].meta, alan: vs[i].report && vs[i].report.sayilar['Parsel alanı'], resim: res.get(k) || null }))
+      .sort((a, b) => (b.m.kayit || b.m.uretim || '').localeCompare(a.m.kayit || a.m.uretim || ''));
+  } catch { return []; }
+}
+let acik = null;                                    // açık modelin kayıt anahtarı
+export const onizlemeKaydet = (dataUrl) => (acik ? yaz('onizleme', acik, dataUrl) : null);
 
-// Başlangıç ekranını yönetir; sahne verisi hazır olunca çözülür.
+// Ana sayfayı ve adres formunu yönetir; sahne verisi hazır olunca çözülür.
 export function sahaHazir() {
   const $ = (id) => document.getElementById(id);
-  const ekran = $('baslangic'), form = $('adresForm'), inp = $('adresIn'), go = $('adresGo'), err = $('adresErr'), bar = $('adresBar'), durum = $('adresDurum'), liste = $('adresSon');
+  const ekran = $('baslangic'), ana = $('ana'), form = $('adresForm'), inp = $('adresIn'), go = $('adresGo'), err = $('adresErr'), bar = $('adresBar'), durum = $('adresDurum'), kutu = $('kayitlar');
   const hata = (t) => { err.textContent = t; err.hidden = !t; };
+  const goster = (formMu) => { ana.hidden = formMu; form.hidden = !formMu; if (formMu) inp.focus(); };
   return new Promise((bitti) => {
     const calistir = async (metin, yenile) => {
-      hata(''); inp.value = metin; inp.disabled = go.disabled = true; go.textContent = 'Üretiliyor…'; $('adresIlerleme').hidden = false; liste.hidden = true;
+      goster(true); hata(''); inp.value = metin; inp.disabled = go.disabled = $('adresYenile').disabled = true; go.textContent = 'Üretiliyor…'; $('adresIlerleme').hidden = false;
       try {
-        let D = yenile ? null : await oku(anahtar(metin));
+        const k = anahtar(metin); let D = yenile ? null : await oku('sahne', k);
         if (D) { durum.textContent = 'Kayıtlı model açılıyor…'; bar.style.width = '100%'; }
         else {
-          D = await uret(metin, (t, k) => { if (t) durum.textContent = t; if (k != null) bar.style.width = `${Math.round(k * 100)}%`; });
-          await yaz(anahtar(metin), D);
+          D = await uret(metin, (t, f) => { if (t) durum.textContent = t; if (f != null) bar.style.width = `${Math.round(f * 100)}%`; });
+          D.meta.yazilan = metin; D.meta.kayit = new Date().toISOString();
+          await yaz('sahne', k, D);
         }
-        sonEkle(metin, D.meta.adres);
+        acik = k;
         if (decodeURIComponent(location.hash.slice(1)) !== metin) history.replaceState(null, '', `#${encodeURIComponent(metin)}`);
         durum.textContent = '3B model kuruluyor…'; bar.style.width = '100%';
         await sleep(40); ekran.hidden = true; bitti(D);
       } catch (e) {
-        hata(e.message || String(e)); inp.disabled = go.disabled = false; go.textContent = 'Modeli oluştur'; $('adresIlerleme').hidden = true; liste.hidden = !liste.children.length; inp.focus();
+        hata(e.message || String(e)); inp.disabled = go.disabled = $('adresYenile').disabled = false; go.textContent = 'Modeli oluştur'; $('adresIlerleme').hidden = true; inp.focus();
       }
     };
-    for (const s of sonlar()) { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.resmi || s.yazilan; b.addEventListener('click', () => calistir(s.yazilan)); liste.append(b); }
-    liste.hidden = !liste.children.length;
+    const listele = async () => {
+      const L = await kayitlar(); kutu.replaceChildren(); $('bos').hidden = L.length > 0; $('kayitBaslik').hidden = !L.length;
+      for (const x of L) {
+        const li = document.createElement('li'), ac = document.createElement('button'), x2 = document.createElement('button');
+        ac.type = 'button'; ac.className = 'kart';
+        const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
+        const b = document.createElement('b'); b.textContent = x.m.adres;
+        const s = document.createElement('small'); s.textContent = [x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
+        x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
+        x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });
+        li.append(ac, x2); kutu.append(li);
+      }
+    };
+    $('yeniBtn').addEventListener('click', () => { hata(''); inp.value = ''; goster(true); });
+    $('adresGeri').addEventListener('click', () => { goster(false); listele(); });
     form.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) calistir(inp.value.trim(), e.submitter && e.submitter.id === 'adresYenile'); });
     const h = decodeURIComponent(location.hash.slice(1));
-    if (h) calistir(h); else inp.focus();
+    if (h) calistir(h); else { goster(false); listele(); }
   });
 }

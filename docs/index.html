@@ -19,7 +19,7 @@
 </header>
 
 <nav class="panel" aria-label="Görünümler">
-  <button id="bAdres">+ Yeni adres</button>
+  <button id="bAdres">Ana sayfa</button>
   <i></i>
   <button data-view="sokak" class="active">Sokaktan</button>
   <button data-view="parsel">Parselden</button>
@@ -63,17 +63,26 @@
 <script type="module" src="./app.js"></script>
 
 <div id="baslangic">
-  <form class="panel" id="adresForm">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 27V12l8-5v20M12 27V9l9-5v23M21 27V12l7 3v12M2 27h28M8 15v2M8 20v2M16 12v2M16 17v2M16 22v2M25 18v2M25 23v1"/></svg>
-    <h1>Saha 3D</h1>
-    <p>Adresi yazın; resmi harita verisinden o alanın 3B saha modeli üretilir: arazi, yollar, kaldırımlar, yeşil alan, ağaçlar ve gökyüzü.</p>
+  <main id="ana" hidden>
+    <header>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 27V12l8-5v20M12 27V9l9-5v23M21 27V12l7 3v12M2 27h28M8 15v2M8 20v2M16 12v2M16 17v2M16 22v2M25 18v2M25 23v1"/></svg>
+      <div><h1>Saha 3D</h1><p>Adresten 3B saha modeli: arazi, yollar, kaldırımlar, yeşil alan, ağaçlar ve gökyüzü.</p></div>
+      <button type="button" id="yeniBtn">+ Yeni model</button>
+    </header>
+    <h2 id="kayitBaslik" hidden>Kayıtlı modeller</h2>
+    <ul id="kayitlar"></ul>
+    <p id="bos" hidden>Henüz kayıtlı model yok. "+ Yeni model" ile bir adres yazın; ürettiğiniz her model burada saklanır.</p>
+    <footer>Modeller bu tarayıcıda saklanır. Veri: Service public de Wallonie.</footer>
+  </main>
+  <form class="panel" id="adresForm" hidden>
+    <h1>Yeni model</h1>
+    <p>Adresi yazın; resmi harita verisinden o alanın 3B saha modeli üretilir.</p>
     <label for="adresIn">Adres</label>
     <input id="adresIn" type="text" placeholder="Rue Neuve 17, 4710 Lontzen" autocomplete="off" required>
-    <small>Sokak, kapı numarası, posta kodu ve belediye. Şimdilik yalnızca Valonya. İlk üretim 1–2 dakika sürer.</small>
+    <small>Sokak, kapı numarası, posta kodu ve belediye. Şimdilik yalnızca Valonya. Üretim yaklaşık 1 dakika sürer.</small>
     <div id="adresIlerleme" hidden><div><i id="adresBar"></i></div><span id="adresDurum" role="status"></span></div>
     <p id="adresErr" role="alert" hidden></p>
-    <div class="row"><button type="submit" id="adresYenile" title="Kayıtlı modeli kullanma, veriyi yeniden çek">Yeniden çek</button><button type="submit" id="adresGo">Modeli oluştur</button></div>
-    <div id="adresSon" hidden></div>
+    <div class="row"><button type="button" id="adresGeri">Ana sayfa</button><span></span><button type="submit" id="adresYenile" title="Kayıtlı modeli kullanma, veriyi yeniden çek">Yeniden çek</button><button type="submit" id="adresGo">Modeli oluştur</button></div>
   </form>
 </div>
 <script src="./lib/jsts.min.js"></script>

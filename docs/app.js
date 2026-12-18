@@ -9,7 +9,7 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir } from './uret.js';
+import { sahaHazir, onizlemeKaydet } from './uret.js';
 const index = await (await fetch('./data/index.json')).json();
 const D = await sahaHazir();            // adres ekranı; veri hazır olunca devam eder
 msg('3B MODEL KURULUYOR');
@@ -614,4 +614,9 @@ renderer.setAnimationLoop(() => {
   if (vis) { pin.style.left = `${(tmp.x + 1) / 2 * innerWidth}px`; pin.style.top = `${(1 - tmp.y) / 2 * innerHeight}px`; }
 });
 $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 600);
+setTimeout(() => {                                  // ana sayfadaki kart için küçük görüntü
+  try { renderer.render(scene, camera); const k = document.createElement('canvas'); k.width = 480; k.height = 300;
+    const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
+    k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* görüntü alınamazsa kart resimsiz kalır */ }
+}, 3500);
 window.__ready = true; window.__dbg = { scene, sun, renderer, camera, controls, idle: () => !fly };
