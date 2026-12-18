@@ -1,0 +1,7 @@
+Harita verisi: Service public de Wallonie (geoservices.wallonie.be) - ICAR, CADMAP, PICC, LiDAR MNS/MNT 2021-2022, ORTHO.
+  Ticari kullanım koşulları ayrıca doğrulanmalıdır.
+Dokular ve gökyüzü: Poly Haven (polyhaven.com), CC0 - asphalt_02, leafy_grass, red_brick_03, clay_roof_tiles_02,
+  roof_slates_02, concrete_pavement, white_plaster_02, bark_brown_02, kloofendal_48d_partly_cloudy_puresky.
+three.js r170 - MIT lisansı.
+
+JSTS 2.11 - EDL/EPL lisansı. Delaunator 5 - ISC lisansı.

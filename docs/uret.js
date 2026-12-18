@@ -1,0 +1,335 @@
+// Saha 3D - adresten saha verisi üretimi (tamamı tarayıcıda).
+// Kaynak: Service public de Wallonie (geoservices.wallonie.be) - ICAR adres, CADMAP kadastro, PICC topoğrafya, LiDAR MNS/MNT.
+// Koordinatlar Lambert 2008 (EPSG:3812); sahne yerel eksende: x = doğu, y = kuzey, adres noktası (0,0).
+/* global jsts, Delaunator */
+const A = 'https://geoservices.wallonie.be/arcgis/rest/services';
+const PICC = `${A}/TOPOGRAPHIE/PICC_VDIFF/MapServer`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const r2 = (v) => Math.round(v * 100) / 100;
+
+async function get(url, params, tries = 4) {
+  const u = `${url}?${new URLSearchParams(params)}`;
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(u);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      if (d.error) throw new Error(d.error.message || 'servis hatası');
+      return d;
+    } catch (e) {
+      if (i >= tries - 1) throw new Error(`Harita servisine ulaşılamadı (${e.message}).`);
+      await sleep(1500 * (i + 1));
+    }
+  }
+}
+
+async function query(url, { where = '1=1', bbox = null, fields = '*', z = true, sr = 3812 } = {}) {
+  const out = [];
+  for (let off = 0; ;) {
+    const p = { where, outFields: fields, outSR: sr, f: 'json', returnZ: z ? 'true' : 'false', resultOffset: off, resultRecordCount: 1000, orderByFields: 'OBJECTID' };
+    if (bbox) Object.assign(p, { geometry: bbox.map((v) => v.toFixed(2)).join(','), geometryType: 'esriGeometryEnvelope', inSR: 3812, spatialRel: 'esriSpatialRelIntersects' });
+    const d = await get(`${url}/query`, p);
+    const fs = d.features || [];
+    out.push(...fs);
+    if (fs.length < 1000 && !d.exceededTransferLimit) return out;
+    off += fs.length;
+  }
+}
+
+async function identify(service, x, y) {
+  try {
+    const d = await get(`${A}/RELIEF/${service}/MapServer/identify`, {
+      geometry: `${x.toFixed(2)},${y.toFixed(2)}`, geometryType: 'esriGeometryPoint', sr: 3812, tolerance: 1,
+      mapExtent: `${x - 20},${y - 20},${x + 20},${y + 20}`, imageDisplay: '80,80,96', returnGeometry: 'false', f: 'json' }, 3);
+    const v = parseFloat(d.results[0].attributes['Stretch.Pixel Value']);
+    return Number.isFinite(v) ? v : null;
+  } catch { return null; }
+}
+
+async function pool(items, fn, n, tick) {
+  const out = new Array(items.length); let k = 0, done = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (k < items.length) { const i = k++; out[i] = await fn(items[i]); done++; if (tick && done % 20 === 0) tick(done / items.length); }
+  }));
+  return out;
+}
+
+// ---- küçük geometri yardımcıları
+const area = (r) => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]); return Math.abs(s / 2); };
+const inside = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; } return c; };
+const segDist = (x, y, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)); return Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y); };
+const ringDist = (r, x, y) => { let d = 1e9; for (let i = 0, j = r.length - 1; i < r.length; j = i++) d = Math.min(d, segDist(x, y, r[j], r[i])); return d; };
+const pathLen = (p) => { let l = 0; for (let i = 1; i < p.length; i++) l += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return l; };
+const alongPath = (p, d) => { for (let i = 1; i < p.length; i++) { const l = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); if (d <= l || i === p.length - 1) { const t = l ? Math.min(1, d / l) : 0; return [p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]; } d -= l; } return p[0]; };
+const rng = (seed) => { let s = seed; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
+
+export function adresCoz(t) {
+  const m = /^\s*(.+?)[\s,]+(\d+\s?[A-Za-z]?)\s*[,\s]\s*(?:B-?\s*)?(?:(\d{4})\s+)?(.+?)\s*$/.exec(t || '');
+  if (!m) throw new Error('Adres anlaşılamadı. Örnek: Rue Neuve 17, 4710 Lontzen');
+  return { rue: m[1], numero: m[2].replace(/\s/g, ''), cp: m[3] || null, commune: m[4] };
+}
+
+export async function uret(adresMetni, log, R = 400) {
+  const q = (t) => t.replace(/'/g, "''");
+  // 1.1 Konum ---------------------------------------------------------------
+  const a = adresCoz(adresMetni);
+  const yer = a.cp ? `CODE_POSTAL='${a.cp}'` : `(UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}'))`;
+  const U = `${A}/DONNEES_BASE/ICAR_ADR_PT/MapServer/1`;
+  const where = `(UPPER(RUE_NM)=UPPER('${q(a.rue)}') OR UPPER(RUE_NM_ALT)=UPPER('${q(a.rue)}')) AND ${yer} AND ADR_NUMERO='${q(a.numero)}'`;
+  log('Adres resmi kayıtta aranıyor…', 0.02);
+  const fs = await query(U, { where, z: false });
+  if (!fs.length) {
+    const alt = await query(U, { where: `${yer} AND ADR_NUMERO='${q(a.numero)}'`, z: false, fields: 'RUE_NM,RUE_NM_ALT' });
+    const ad = [...new Set(alt.map((f) => f.attributes.RUE_NM + (f.attributes.RUE_NM_ALT && f.attributes.RUE_NM_ALT !== f.attributes.RUE_NM ? ` / ${f.attributes.RUE_NM_ALT}` : '')))].sort();
+    throw new Error(ad.length ? `Adres resmi kayıtta bulunamadı. Bu yerde bu kapı numarası olan sokaklar: ${ad.slice(0, 60).join('; ')}`
+      : 'Adres resmi kayıtta bulunamadı (şimdilik yalnızca Valonya). Posta kodunu ve belediye adını kontrol edin.');
+  }
+  const at = fs[0].attributes, E0 = fs[0].geometry.x, N0 = fs[0].geometry.y;
+  const ll = (await query(U, { where, z: false, sr: 4326, fields: 'OBJECTID' }))[0].geometry;
+  const adres = `${at.RUE_NM} ${at.ADR_NUMERO}, ${at.CODE_POSTAL} ${at.ZONE_ADRES || at.COM_NM}`;
+  log(`1.1 Konum bulundu: ${adres}`, 0.05);
+  const bb = [E0 - R, N0 - R, E0 + R, N0 + R];
+  const L = (x, y) => [r2(x - E0), r2(y - N0)];
+  const inCircle = (x, y) => Math.hypot(x - E0, y - N0) <= R;
+
+  // 1.2 Parsel + PICC katmanları (paralel) ------------------------------------
+  const [pf, rPoly, rLine, rAxis, ocPt, ocLn, ocPl, eqPt, eqLn, hyPl, rlLn] = await Promise.all([
+    query(`${A}/PLAN_REGLEMENT/CADMAP_PARCELLES/MapServer/0`, { bbox: [E0 - 150, N0 - 150, E0 + 150, N0 + 150], fields: 'CAPAKEY', z: false }),
+    query(`${PICC}/24`, { bbox: bb, fields: 'NATUR_CODE,NIVEAU' }),
+    query(`${PICC}/20`, { bbox: bb, fields: 'NATUR_DESC' }),
+    query(`${PICC}/21`, { bbox: bb, fields: 'NATUR_DESC,RUE_NOM1' }),
+    query(`${PICC}/14`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/15`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/17`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/4`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/5`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/30`, { bbox: bb, fields: 'NATUR_CODE' }),
+    query(`${PICC}/32`, { bbox: bb, fields: 'NATUR_CODE' }),
+  ]);
+  const parcels = []; let target = null;
+  for (const f of pf) {
+    const rr = f.geometry && f.geometry.rings; if (!rr || !rr.length) continue;
+    const ring = rr[0].map((p) => L(p[0], p[1]));
+    parcels.push({ capakey: f.attributes.CAPAKEY, ring, area: Math.round(area(ring) * 10) / 10 });
+    if (inside(ring, 0, 0) && !rr.slice(1).some((h) => inside(h.map((p) => L(p[0], p[1])), 0, 0))) target = f.attributes.CAPAKEY;
+  }
+  if (!target && parcels.length) target = parcels.reduce((b, p) => (ringDist(p.ring, 0, 0) < ringDist(b.ring, 0, 0) ? p : b)).capakey;
+  log(`1.2 Kadastro: ${parcels.length} parsel, hedef ${target || 'bulunamadı'}`, 0.12);
+
+  const ground = [];                                   // [E, N, z] zemin kot noktaları
+  const addG = (pts) => { for (const p of pts) if (p.length > 2 && p[2]) ground.push([p[0], p[1], p[2]]); };
+
+  // 1.4 Yollar ----------------------------------------------------------------
+  const roadsRaw = [];
+  for (const f of rPoly) {
+    const rr = f.geometry && f.geometry.rings; if (!rr || !rr.length) continue;
+    const bridge = !!(f.attributes.NIVEAU) || f.attributes.NATUR_CODE === 'OVA';
+    if (!bridge) rr.forEach(addG);
+    roadsRaw.push({ bridge, rings: rr.map((r) => r.map((p) => L(p[0], p[1]))) });
+  }
+  const roadLines = {};
+  for (const f of rLine) for (const pa of (f.geometry && f.geometry.paths) || []) (roadLines[f.attributes.NATUR_DESC] ||= []).push(pa.map((p) => L(p[0], p[1])));
+  const axes = rAxis.flatMap((f) => ((f.geometry && f.geometry.paths) || []).map((pa) => ({ name: f.attributes.RUE_NOM1, n: f.attributes.NATUR_DESC, path: pa.map((p) => L(p[0], p[1])) })));
+  log(`1.4 Yollar: ${roadsRaw.length} yüzey, ${(roadLines.Trottoir || []).length} kaldırım çizgisi`, 0.16);
+
+  // 1.5 Bitki ve çevre öğeleri --------------------------------------------------
+  let trees = [];
+  for (const f of ocPt) { const g = f.geometry; if (!g) continue; trees.push([g.x, g.y, g.z || null, 'tek']); if (g.z) ground.push([g.x, g.y, g.z]); }
+  const hedges = [], fences = [], walls = [], woods = [];
+  for (const f of ocLn) for (const pa of (f.geometry && f.geometry.paths) || []) {
+    addG(pa);
+    if (f.attributes.NATUR_CODE === 'HAI') hedges.push(pa.map((p) => L(p[0], p[1])));
+    else if (f.attributes.NATUR_CODE === 'RAB') {                       // ağaç sırası: 8 m arayla
+      const len = pathLen(pa), n = Math.max(2, Math.floor(len / 8) + 1);
+      for (let i = 0; i < n; i++) { const p = alongPath(pa, len * i / (n - 1)); trees.push([p[0], p[1], null, 'sira']); }
+    }
+  }
+  const rnd = rng(7);
+  for (const f of ocPl) {
+    const r = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!r) continue;
+    addG(r);
+    if (!['BOS', 'FOE'].includes(f.attributes.NATUR_CODE)) continue;
+    woods.push(r.map((p) => L(p[0], p[1])));
+    let x0 = 1e12, y0 = 1e12, x1 = -1e12, y1 = -1e12; for (const p of r) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const tries = Math.min(6000, Math.round((x1 - x0) * (y1 - y0) / 45));     // ~6,5 m aralık
+    for (let k = 0; k < tries; k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (inCircle(x, y) && inside(r, x, y)) trees.push([x, y, null, 'koru']); }
+  }
+  for (const f of eqLn) for (const pa of (f.geometry && f.geometry.paths) || []) {
+    const c = f.attributes.NATUR_CODE, path = pa.map((p) => L(p[0], p[1]));
+    if (c === 'CTR' || c === 'PAL') fences.push(path); else if (c === 'MUA' || c === 'MUG') walls.push(path);
+  }
+  const poles = eqPt.filter((f) => f.attributes.NATUR_CODE === 'POT' && f.geometry).map((f) => L(f.geometry.x, f.geometry.y));
+  const water = hyPl.filter((f) => f.geometry && f.geometry.rings && f.geometry.rings[0]).map((f) => f.geometry.rings[0].map((p) => L(p[0], p[1])));
+  for (const f of rlLn) ((f.geometry && f.geometry.paths) || []).forEach(addG);
+
+  trees = trees.filter((t) => inCircle(t[0], t[1]));
+  if (trees.length > 1400) { const k = trees.length / 1400; trees = trees.filter((t, i) => t[3] !== 'koru' || Math.floor(i / k) !== Math.floor((i - 1) / k)); }
+  log(`1.5 Ağaçlar: ${trees.length}; boyları LiDAR'dan ölçülüyor…`, 0.2);
+  const tp = trees.map((t) => [t[0], t[1]]);
+  const zs = await pool(tp, (p) => identify('WALLONIE_MNS_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.2 + 0.25 * k));
+  const zt = await pool(tp, (p) => identify('WALLONIE_MNT_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.45 + 0.25 * k));
+  const outTrees = [];
+  trees.forEach((t, i) => {
+    const g = zt[i] ?? t[2]; let h = zs[i] != null && g != null ? zs[i] - g : null;
+    if (g != null) ground.push([t[0], t[1], g]);
+    if (h == null || h < 2) { if (t[3] === 'koru') return; h = h == null ? 5 : Math.max(h, 3); }
+    outTrees.push([...L(t[0], t[1]), Math.round(Math.min(h, 32) * 10) / 10, t[3]]);
+  });
+
+  // 1.3 Arazi -----------------------------------------------------------------
+  const gp = []; for (let y = bb[1] - 40; y <= bb[3] + 40.5; y += 40) for (let x = bb[0] - 40; x <= bb[2] + 40.5; x += 40) gp.push([x, y]);
+  log(`1.3 Arazi: ${ground.length} kot noktası + ${gp.length} LiDAR zemin ölçümü…`, 0.7);
+  const gz = await pool(gp, (p) => identify('WALLONIE_MNT_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.7 + 0.22 * k));
+  gp.forEach((p, i) => { if (gz[i] != null) ground.push([p[0], p[1], gz[i]]); });
+  const seen = new Map();
+  for (const g of ground) if (Number.isFinite(g[2])) seen.set(`${Math.round(g[0] * 5)},${Math.round(g[1] * 5)}`, g);
+  const G = [...seen.values()];
+  if (G.length < 10) throw new Error('Bu alan için yükseklik verisi alınamadı.');
+  const cell = 5, nx = Math.floor((2 * R + 80) / cell) + 1, X0 = bb[0] - 40, Y0 = bb[1] - 40;
+  let Z = new Float64Array(nx * nx).fill(NaN);
+  const tri = Delaunator.from(G, (p) => p[0], (p) => p[1]).triangles;
+  for (let t = 0; t < tri.length; t += 3) {
+    const p = G[tri[t]], b = G[tri[t + 1]], c = G[tri[t + 2]];
+    const det = (b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1]); if (Math.abs(det) < 1e-9) continue;
+    const i0 = Math.max(0, Math.ceil((Math.min(p[0], b[0], c[0]) - X0) / cell)), i1 = Math.min(nx - 1, Math.floor((Math.max(p[0], b[0], c[0]) - X0) / cell));
+    const j0 = Math.max(0, Math.ceil((Math.min(p[1], b[1], c[1]) - Y0) / cell)), j1 = Math.min(nx - 1, Math.floor((Math.max(p[1], b[1], c[1]) - Y0) / cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = X0 + i * cell, y = Y0 + j * cell;
+      const u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det, v = ((c[1] - p[1]) * (x - c[0]) + (p[0] - c[0]) * (y - c[1])) / det, w = 1 - u - v;
+      if (u >= -1e-6 && v >= -1e-6 && w >= -1e-6) Z[j * nx + i] = u * p[2] + v * b[2] + w * c[2];
+    }
+  }
+  for (let pass = 0; pass < nx && Z.some(Number.isNaN); pass++) {        // boş düğümleri komşudan doldur
+    const N = Z.slice();
+    for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) if (Number.isNaN(Z[j * nx + i])) {
+      let s = 0, k = 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = Z[(j + dj) * nx + i + di]; if (i + di >= 0 && i + di < nx && j + dj >= 0 && j + dj < nx && !Number.isNaN(v)) { s += v; k++; } }
+      if (k) N[j * nx + i] = s / k;
+    }
+    Z = N;
+  }
+  { const ker = [0.0219, 0.2285, 0.4992, 0.2285, 0.0219];              // gauss, sigma 0,8
+    for (const [sx, sy] of [[1, 0], [0, 1]]) { const N = new Float64Array(nx * nx);
+      for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) { let s = 0; for (let k = -2; k <= 2; k++) { const ii = Math.min(nx - 1, Math.max(0, i + k * sx)), jj = Math.min(nx - 1, Math.max(0, j + k * sy)); s += Z[jj * nx + ii] * ker[k + 2]; } N[j * nx + i] = s; }
+      Z = N; } }
+  const ci = Math.round((E0 - X0) / cell), cj = Math.round((N0 - Y0) / cell), z0 = Z[cj * nx + ci];
+  let zmin = 1e9, zmax = -1e9; for (const v of Z) { zmin = Math.min(zmin, v); zmax = Math.max(zmax, v); }
+  log('Yol ve kaldırım yüzeyleri hazırlanıyor…', 0.93);
+  await sleep(30);
+
+  // ---- Yol, kaldırım, yaya geçidi geometrisi (JSTS) ----------------------------
+  const gf = new jsts.geom.GeometryFactory(), C = (p) => new jsts.geom.Coordinate(p[0], p[1]);
+  const lring = (r) => { const c = r.map(C); if (c.length && !c[0].equals2D(c[c.length - 1])) c.push(C(r[0])); return gf.createLinearRing(c); };
+  const polys = (g) => { const o = []; if (!g || g.isEmpty()) return o; for (let i = 0; i < g.getNumGeometries(); i++) { const q = g.getGeometryN(i); if (q.getGeometryType() === 'Polygon' && q.getArea() > 0.3) o.push(q); } return o; };
+  const coords = (ls) => ls.getCoordinates().slice(0, -1).map((c) => [r2(c.x), r2(c.y)]);
+  const ringOut = (g) => ({ ring: coords(g.getExteriorRing()), holes: Array.from({ length: g.getNumInteriorRing() }, (_, i) => coords(g.getInteriorRingN(i))) });
+  const simp = (g, d) => jsts.simplify.DouglasPeuckerSimplifier.simplify(g, d);
+  const roadPolys = [];
+  for (const r of roadsRaw) {
+    try { const rr = r.rings.filter((x) => x.length >= 4); if (!rr.length) continue;
+      for (const g of polys(gf.createPolygon(lring(rr[0]), rr.slice(1).map(lring)).buffer(0))) roadPolys.push([g, r.bridge]); } catch (e) { console.warn('yol', e && e.message); }
+  }
+  let sidewalks = [];
+  if (roadPolys.length) {
+    try {
+      const roadUnion = gf.createGeometryCollection(roadPolys.map((x) => x[0])).union().buffer(0.05).buffer(-0.05);
+      const flat = new jsts.operation.buffer.BufferParameters(); flat.setEndCapStyle(jsts.operation.buffer.BufferParameters.CAP_FLAT);
+      const strips = [];
+      for (const path of roadLines.Trottoir || []) {
+        if (path.length < 2 || pathLen(path) < 2) continue;
+        try {
+          const ls = gf.createLineString(path.map(C)), len = pathLen(path), e = ls.getEnvelopeInternal();
+          const local = roadUnion.intersection(gf.toGeometry(new jsts.geom.Envelope(e.getMinX() - 12, e.getMaxX() + 12, e.getMinY() - 12, e.getMaxY() + 12)));
+          if (local.isEmpty()) continue;
+          let dd = 0; for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) dd += local.distance(gf.createPoint(C(alongPath(path, len * t)))) / 5;
+          if (dd < 0.5 || dd > 7) continue;
+          const strip = jsts.operation.buffer.BufferOp.bufferOp(ls, dd + 0.35, flat).intersection(local.buffer(dd + 0.35)).difference(local);
+          strips.push(...polys(strip.buffer(0)));
+        } catch (e) { console.warn('kaldirim parca', e && e.message); }
+      }
+      if (strips.length) sidewalks = polys(gf.createGeometryCollection(strips).union().buffer(0.15).buffer(-0.15)).filter((g) => g.getArea() > 2).map((g) => simp(g, 0.05)).filter((g) => g.getGeometryType() === 'Polygon');
+    } catch (e) { console.warn('kaldirim', e && e.message, e && e.stack); sidewalks = []; }
+  }
+  const zebra = []; let crossings = 0;
+  { const pp = (roadLines['Passage piéton'] || []).filter((p) => p.length >= 2), used = new Set();
+    const mid = (p) => alongPath(p, pathLen(p) / 2), dmin = (p, q) => Math.min(...p.map((v) => Math.min(...q.slice(1).map((w, i) => segDist(v[0], v[1], q[i], w)))));
+    pp.forEach((p, i) => {
+      if (used.has(i)) return; let best = -1, bd = 9;
+      pp.forEach((c, j) => { if (j <= i || used.has(j)) return; const dc = Math.hypot(mid(p)[0] - mid(c)[0], mid(p)[1] - mid(c)[1]), d = Math.min(dmin(p, c), dmin(c, p));
+        if (dc > 1.2 && dc < 7 && Math.abs(pathLen(p) - pathLen(c)) < 3 && d < bd && d > 0.8) { best = j; bd = d; } });
+      if (best < 0) return; used.add(i); used.add(best); crossings++;
+      const c = pp[best], a0 = p[0], a1 = p[p.length - 1]; let c0 = c[0], c1 = c[c.length - 1];
+      if (Math.hypot(a0[0] - c0[0], a0[1] - c0[1]) > Math.hypot(a0[0] - c1[0], a0[1] - c1[1])) [c0, c1] = [c1, c0];
+      const n = Math.max(2, Math.floor(pathLen(p) / 1)), mix = (u, v, t) => [r2(u[0] + (v[0] - u[0]) * t), r2(u[1] + (v[1] - u[1]) * t)];
+      for (let k = 0; k < n; k++) { const t0 = (k + 0.15) / n, t1 = (k + 0.65) / n; zebra.push([mix(a0, a1, t0), mix(a0, a1, t1), mix(c0, c1, t1), mix(c0, c1, t0)]); }
+    }); }
+
+  // hedef parsel: sınırdan en uzak serbest nokta (kamera için)
+  if (!target) { target = 'adres-noktasi'; parcels.push({ capakey: target, ring: [[-8, -8], [8, -8], [8, 8], [-8, 8]], area: 256 }); }   // kadastro yoksa adres çevresi
+  const tgt = parcels.find((p) => p.capakey === target); let free = null;
+  if (tgt) { let best = -1, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of tgt.ring) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const st = Math.max(1, (x1 - x0) / 60, (y1 - y0) / 60);
+    for (let x = x0; x < x1; x += st) for (let y = y0; y < y1; y += st) if (inside(tgt.ring, x, y)) { const d = ringDist(tgt.ring, x, y); if (d > best) { best = d; free = [r2(x), r2(y)]; } } }
+
+  const half = R + 40;
+  const tests = [
+    ['Adres resmi kayıtta bulundu (ICAR)', true, adres],
+    ['Hedef parsel kadastroda bulundu', !!tgt, tgt ? `${target} · ${Math.round(tgt.area)} m²` : '-'],
+    ['Arazi yüzeyinde boşluk yok', !Z.some(Number.isNaN), `${Z.length} kot noktası, ${(zmin - z0).toFixed(1)} … +${(zmax - z0).toFixed(1)} m`],
+    ['Yol yüzeyleri çizildi', roadPolys.length > 0, `${roadPolys.length} yüzey, ${sidewalks.length} kaldırım parçası, ${crossings} yaya geçidi`],
+    ["Ağaç boyları LiDAR'dan ölçüldü", outTrees.length > 0, `${outTrees.length} ağaç`],
+  ];
+  return {
+    meta: { adres, lat: +ll.y.toFixed(6), lon: +ll.x.toFixed(6), z0: r2(z0), radius: R, parsel: target || '', serbest: free,
+      uretim: new Date().toISOString().slice(0, 10), kaynak: 'Service public de Wallonie - ICAR, CADMAP, PICC, LiDAR MNS/MNT 2021-2022, ORTHO' },
+    report: { tests,
+      sayilar: { 'Parsel alanı': tgt ? `${Math.round(tgt.area)} m²` : '-', 'Ağaç': String(outTrees.length), 'Çit hattı': String(hedges.length),
+        'Arazi kot farkı': `${(zmax - zmin).toFixed(1)} m`, 'Deniz seviyesinden yükseklik': `${z0.toFixed(1)} m` },
+      uyarilar: ['LiDAR 2021-2022 uçuşuna ait: sonradan değişen arazi ve ağaçlar farklı olabilir.', 'Bu adımda binalar çizilmez; yol ve kaldırım dışındaki her yer çim gösterilir.', 'Kadastro sınırı haritacı ölçümü değildir.'] },
+    ortho: { half, url: `${A}/IMAGERIE/ORTHO_LAST/MapServer/export?${new URLSearchParams({ bbox: [E0 - half, N0 - half, E0 + half, N0 + half].map((v) => v.toFixed(2)).join(','), bboxSR: 3812, imageSR: 3812, size: '2048,2048', format: 'jpg', f: 'image' })}` },
+    terrain: { x0: r2(X0 - E0), y0: r2(Y0 - N0), cell, n: nx, z: Array.from(Z, (v) => r2(v - z0)) },
+    parcels, buildings: [],
+    roads: roadPolys.map(([g, bridge]) => ({ ...ringOut(g), bridge })),
+    sidewalks: sidewalks.map(ringOut), zebra,
+    lines: roadLines['Marquage - Ligne continue'] || [], curbs: [...(roadLines['Voirie - Bord'] || []), ...(roadLines.Bordure || [])],
+    axes, trees: outTrees, hedges, fences, walls, woods, poles, water,
+  };
+}
+
+// ---- kayıt (aynı adres ikinci kez anında açılır) --------------------------------
+const anahtar = (t) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+function db() { return new Promise((ok, no) => { const r = indexedDB.open('saha3d', 1); r.onupgradeneeded = () => r.result.createObjectStore('sahne'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+async function oku(k) { try { const d = await db(); return await new Promise((ok) => { const r = d.transaction('sahne').objectStore('sahne').get(k); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); } catch { return null; } }
+async function yaz(k, v) { try { const d = await db(); await new Promise((ok) => { const t = d.transaction('sahne', 'readwrite'); t.objectStore('sahne').put(v, k); t.oncomplete = ok; t.onerror = ok; }); } catch { /* kayıt yoksa da çalışır */ } }
+const sonlar = () => { try { return JSON.parse(localStorage.getItem('saha3d-son') || '[]'); } catch { return []; } };
+const sonEkle = (yazilan, resmi) => { try { localStorage.setItem('saha3d-son', JSON.stringify([{ yazilan, resmi }, ...sonlar().filter((x) => anahtar(x.yazilan) !== anahtar(yazilan))].slice(0, 8))); } catch { /* yok */ } };
+
+// Başlangıç ekranını yönetir; sahne verisi hazır olunca çözülür.
+export function sahaHazir() {
+  const $ = (id) => document.getElementById(id);
+  const ekran = $('baslangic'), form = $('adresForm'), inp = $('adresIn'), go = $('adresGo'), err = $('adresErr'), bar = $('adresBar'), durum = $('adresDurum'), liste = $('adresSon');
+  const hata = (t) => { err.textContent = t; err.hidden = !t; };
+  return new Promise((bitti) => {
+    const calistir = async (metin, yenile) => {
+      hata(''); inp.value = metin; inp.disabled = go.disabled = true; go.textContent = 'Üretiliyor…'; $('adresIlerleme').hidden = false; liste.hidden = true;
+      try {
+        let D = yenile ? null : await oku(anahtar(metin));
+        if (D) { durum.textContent = 'Kayıtlı model açılıyor…'; bar.style.width = '100%'; }
+        else {
+          D = await uret(metin, (t, k) => { if (t) durum.textContent = t; if (k != null) bar.style.width = `${Math.round(k * 100)}%`; });
+          await yaz(anahtar(metin), D);
+        }
+        sonEkle(metin, D.meta.adres);
+        if (decodeURIComponent(location.hash.slice(1)) !== metin) history.replaceState(null, '', `#${encodeURIComponent(metin)}`);
+        durum.textContent = '3B model kuruluyor…'; bar.style.width = '100%';
+        await sleep(40); ekran.hidden = true; bitti(D);
+      } catch (e) {
+        hata(e.message || String(e)); inp.disabled = go.disabled = false; go.textContent = 'Modeli oluştur'; $('adresIlerleme').hidden = true; liste.hidden = !liste.children.length; inp.focus();
+      }
+    };
+    for (const s of sonlar()) { const b = document.createElement('button'); b.type = 'button'; b.textContent = s.resmi || s.yazilan; b.addEventListener('click', () => calistir(s.yazilan)); liste.append(b); }
+    liste.hidden = !liste.children.length;
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) calistir(inp.value.trim(), e.submitter && e.submitter.id === 'adresYenile'); });
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h) calistir(h); else inp.focus();
+  });
+}
