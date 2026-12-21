@@ -9,3 +9,6 @@ Adres yazılınca çevresinin 3B saha modelini resmi harita verisinden üreten w
 
 ## Kaynaklar
 Harita verisi: Service public de Wallonie (geoservices.wallonie.be). Dokular ve gökyüzü: Poly Haven (CC0). Ayrıntı: `docs/CREDITS.txt`.
+
+## Güncelleme notu
+`docs/` içindeki bir dosya değişince `index.html` ve `app.js` içindeki `?v=` sürüm numarası artırılmalıdır; yoksa tarayıcılar eski dosyayı önbellekten kullanır.
