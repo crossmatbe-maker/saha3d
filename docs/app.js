@@ -175,10 +175,8 @@ msg('YOLLAR ÇİZİLİYOR');
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;uniform sampler2D tO;uniform vec3 aA;uniform float oh;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 ph=texture2D(tO,vec2(vWP.x+oh,-vWP.z+oh)/(2.0*oh),3.5).rgb;      // gerçek yolun açık/koyu yamaları
-        float wear=clamp(dot(ph,vec3(0.33))/0.2,0.94,1.07);
-        float big=0.85+0.3*texture2D(map,vWP.xz*0.021).g/aA.g*0.5;
-        diffuseColor.rgb=mix(aA,diffuseColor.rgb,0.6)/aA*vec3(0.105,0.105,0.11)*wear*big;`);
+        float big=0.96+0.08*texture2D(map,vWP.xz*0.013+0.37).g/aA.g*0.5;      // çok hafif geniş ton farkı, karo deseni görünmesin
+        diffuseColor.rgb=diffuseColor.rgb/aA*vec3(0.098,0.098,0.102)*big;`);
   };
   add(new THREE.Mesh(road.geo(), mr), false, true);
   const sw = new Soup(); for (const r of D.sidewalks) drape(sw, r, 0.14, 0.45, null, 0.2);
@@ -624,4 +622,4 @@ setTimeout(() => {                                  // ana sayfadaki kart için 
     const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
     k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* görüntü alınamazsa kart resimsiz kalır */ }
 }, 3500);
-window.__ready = true; window.__dbg = { scene, sun, renderer, camera, controls, idle: () => !fly };
+window.__ready = true; window.__dbg = { D, scene, sun, renderer, camera, controls, idle: () => !fly };

@@ -221,7 +221,9 @@ export async function uret(adresMetni, log, R = 400) {
   const lring = (r) => { const c = r.map(C); if (c.length && !c[0].equals2D(c[c.length - 1])) c.push(C(r[0])); return gf.createLinearRing(c); };
   const polys = (g) => { const o = []; if (!g || g.isEmpty()) return o; for (let i = 0; i < g.getNumGeometries(); i++) { const q = g.getGeometryN(i); if (q.getGeometryType() === 'Polygon' && q.getArea() > 0.3) o.push(q); } return o; };
   const coords = (ls) => ls.getCoordinates().slice(0, -1).map((c) => [r2(c.x), r2(c.y)]);
-  const ringOut = (g) => ({ ring: coords(g.getExteriorRing()), holes: Array.from({ length: g.getNumInteriorRing() }, (_, i) => coords(g.getInteriorRingN(i))) });
+  const sarea = (r) => { let v = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) v += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return v; };
+  const yon = (r, ccw) => ((sarea(r) > 0) === ccw ? r : r.slice().reverse());      // dış halka saat yönü tersine, delikler saat yönünde
+  const ringOut = (g) => ({ ring: yon(coords(g.getExteriorRing()), true), holes: Array.from({ length: g.getNumInteriorRing() }, (_, i) => yon(coords(g.getInteriorRingN(i)), false)) });
   const simp = (g, d) => jsts.simplify.DouglasPeuckerSimplifier.simplify(g, d);
   const roadPolys = [];
   for (const r of roadsRaw) {
