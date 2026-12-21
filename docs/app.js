@@ -9,8 +9,8 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, kayitGuncelle } from './uret.js?v=8';
-const index = await (await fetch('./data/index.json?v=8')).json();
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=9';
+const index = await (await fetch('./data/index.json?v=9')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
@@ -57,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=8`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=8`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=9`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=9`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');
@@ -626,35 +626,61 @@ let blokMesh = null;
 const onizle = () => { try { renderer.render(scene, camera); const k = document.createElement('canvas'); k.width = 480; k.height = 300;
   const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
   k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* resimsiz kalır */ } };
-function blokKur(list) {
-  const so = new Soup(), U = [0, 0], col = (b) => (b.mevcut ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]);
+function blokKur(list, catili) {
+  const so = new Soup(), U = [0, 0], col = (b) => (b.mevcut ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]), CATI = [0.4, 0.39, 0.39], CATI_M = [0.62, 0.44, 0.27];
   for (const b of list) {
     let r = b.ring, sa = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) sa += r[j][0] * r[i][1] - r[i][0] * r[j][1];
     if (sa < 0) r = r.slice().reverse();                                  // saat yönü tersine
     let zb = 1e9; for (const p of r) zb = Math.min(zb, hAt(p[0], p[1])); zb = Math.min(zb, b.zg) - 0.4; const zt = b.zg + b.h, c = col(b);
-    for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; so.quad(P3(p[0], p[1], zb), P3(q[0], q[1], zb), P3(q[0], q[1], zt), P3(p[0], p[1], zt), U, U, U, U, c); }
-    for (const t of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) so.tri(P3(r[t[0]][0], r[t[0]][1], zt), P3(r[t[1]][0], r[t[1]][1], zt), P3(r[t[2]][0], r[t[2]][1], zt), U, U, U, c);
+    const P = catili && b.cati ? b.cati.p : null;
+    if (!P) {
+      for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; so.quad(P3(p[0], p[1], zb), P3(q[0], q[1], zb), P3(q[0], q[1], zt), P3(p[0], p[1], zt), U, U, U, U, c); }
+      for (const t of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) so.tri(P3(r[t[0]][0], r[t[0]][1], zt), P3(r[t[1]][0], r[t[1]][1], zt), P3(r[t[2]][0], r[t[2]][1], zt), U, U, U, c);
+      continue;
+    }
+    // çatı = düzlemlerin alt zarfı
+    const zk = (k, x, y) => P[k][0] + P[k][1] * x + P[k][2] * y, zmin = (x, y) => { let m = 1e9; for (let k = 0; k < P.length; k++) m = Math.min(m, zk(k, x, y)); return Math.max(m, b.zg + 1.5); };
+    for (let i = 0; i < r.length; i++) {                                 // duvarlar: çatı çizgisine kadar, düzlem değişim noktalarında bölünür
+      const p = r[i], q = r[(i + 1) % r.length], ts = [0, 1];
+      for (let k = 0; k < P.length; k++) for (let m = k + 1; m < P.length; m++) { const f0 = zk(k, p[0], p[1]) - zk(m, p[0], p[1]), f1 = zk(k, q[0], q[1]) - zk(m, q[0], q[1]); if (f0 * f1 < 0) ts.push(f0 / (f0 - f1)); }
+      ts.sort((x, y) => x - y);
+      for (let k = 1; k < ts.length; k++) { if (ts[k] - ts[k - 1] < 1e-4) continue; const A = [p[0] + (q[0] - p[0]) * ts[k - 1], p[1] + (q[1] - p[1]) * ts[k - 1]], B = [p[0] + (q[0] - p[0]) * ts[k], p[1] + (q[1] - p[1]) * ts[k]];
+        so.quad(P3(A[0], A[1], zb), P3(B[0], B[1], zb), P3(B[0], B[1], zmin(B[0], B[1])), P3(A[0], A[1], zmin(A[0], A[1])), U, U, U, U, c); }
+    }
+    const cc = b.mevcut ? CATI_M : CATI;
+    for (let k = 0; k < P.length; k++) {                                 // her düzlemin en alçak olduğu bölge: yarı düzlemlerle kırp
+      let poly = r;
+      for (let m = 0; m < P.length && poly.length >= 3; m++) { if (m === k) continue; const f = (pt) => zk(k, pt[0], pt[1]) - zk(m, pt[0], pt[1]), out = [];
+        for (let i = 0; i < poly.length; i++) { const a = poly[i], d = poly[(i + 1) % poly.length], fa = f(a), fd = f(d); if (fa <= 0) out.push(a); if ((fa < 0 && fd > 0) || (fa > 0 && fd < 0)) { const t = fa / (fa - fd); out.push([a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t]); } }
+        poly = out; }
+      if (poly.length < 3) continue;
+      for (const t of THREE.ShapeUtils.triangulateShape(poly.map((p) => new THREE.Vector2(p[0], p[1])), [])) { const v = t.map((n) => P3(poly[n][0], poly[n][1], Math.max(zk(k, poly[n][0], poly[n][1]), b.zg + 1.5))); so.tri(v[0], v[1], v[2], U, U, U, cc); }
+    }
   }
   const g = so.geo(); g.computeVertexNormals();
-  return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true })));
+  return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
 }
+let catiMesh = null;
+const ADIM_AD = ['', 'ADIM 1 · SAHA MODELİ', 'ADIM 2 · BLOKLAR', 'ADIM 3 · ÇATILAR'];
 async function adimSec(n) {
-  const b1 = $('adim1'), b2 = $('adim2'), d = $('adimDurum');
-  if (n === 2 && !blokMesh) {
-    b1.disabled = b2.disabled = true; d.hidden = false;
+  const bs = [1, 2, 3].map((k) => $('adim' + k)), d = $('adimDurum'), kilit = (v) => bs.forEach((x) => { x.disabled = v; });
+  if ((n === 2 && !blokMesh) || (n === 3 && !catiMesh)) {
+    kilit(true); d.hidden = false;
     try {
-      if (!D0.bloklar) { await bloklarUret(D0, (t) => { if (t) d.textContent = t; }); await kayitGuncelle(D0); }
-      d.textContent = 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
-      blokMesh = blokKur(D0.bloklar);
-    } catch (e) { d.textContent = e.message || String(e); b1.disabled = b2.disabled = false; setTimeout(() => { d.hidden = true; }, 6000); return; }
-    b1.disabled = b2.disabled = false; d.hidden = true;
+      const lg = (t) => { if (t) d.textContent = t; };
+      if (!D0.bloklar) { await bloklarUret(D0, lg); await kayitGuncelle(D0); }
+      if (n === 3 && !D0.meta.cati) { await catilarUret(D0, lg); await kayitGuncelle(D0); }
+      d.textContent = n === 3 ? 'Çatılar kuruluyor…' : 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
+      if (n === 3) catiMesh = blokKur(D0.bloklar, true); else blokMesh = blokKur(D0.bloklar, false);
+    } catch (e) { d.textContent = e.message || String(e); kilit(false); setTimeout(() => { d.hidden = true; }, 6000); return; }
+    kilit(false); d.hidden = true;
   }
-  if (blokMesh) blokMesh.visible = n === 2;
-  b1.setAttribute('aria-pressed', n === 1); b2.setAttribute('aria-pressed', n === 2);
-  $('subtitle').textContent = n === 2 ? 'ADIM 2 · BLOKLAR' : 'ADIM 1 · SAHA MODELİ';
-  if (D0.meta.adim !== n && (n === 1 || D0.bloklar)) { D0.meta.adim = n; kayitGuncelle(D0); }
+  if (blokMesh) blokMesh.visible = n === 2; if (catiMesh) catiMesh.visible = n === 3;
+  bs.forEach((x, i) => x.setAttribute('aria-pressed', n === i + 1));
+  $('subtitle').textContent = ADIM_AD[n];
+  if (D0.meta.adim !== n) { D0.meta.adim = n; kayitGuncelle(D0); }
   placeShadow && placeShadow(); setTimeout(onizle, 600);
 }
-$('adim1').addEventListener('click', () => adimSec(1)); $('adim2').addEventListener('click', () => adimSec(2));
-if (D0.meta.adim === 2 && D0.bloklar) adimSec(2);
+[1, 2, 3].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
+if (D0.meta.adim >= 2 && D0.bloklar) adimSec(D0.meta.adim === 3 && D0.meta.cati ? 3 : 2);
 window.__ready = true; window.__dbg = { D, D0, scene, sun, renderer, camera, controls, idle: () => !fly };

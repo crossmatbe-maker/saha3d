@@ -357,6 +357,90 @@ export async function bloklarUret(D, log) {
   log(`${D.bloklar.length} blok hazır.`, 1);
   return D.bloklar;
 }
+// ---- Adım 3: çatılar. Resmi haritada mahya çizgisi yoktur; biçim LiDAR yüzey modelinden (50 cm) uydurulur.
+async function identifyCok(service, pts) {
+  const body = new URLSearchParams({ geometry: JSON.stringify({ points: pts, spatialReference: { wkid: 3812 } }), geometryType: 'esriGeometryMultipoint', sr: 3812, tolerance: 1,
+    mapExtent: `${pts[0][0] - 400},${pts[0][1] - 400},${pts[0][0] + 400},${pts[0][1] + 400}`, imageDisplay: '1600,1600,96', returnGeometry: 'false', f: 'json' });
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(`${A}/RELIEF/${service}/MapServer/identify`, { method: 'POST', body });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json(); if (!d.results || d.results.length !== pts.length) throw new Error('eksik yanıt');
+      return d.results.map((x) => { const v = parseFloat(x.attributes['Stretch.Pixel Value']); return Number.isFinite(v) ? v : null; });
+    } catch { await new Promise((s) => setTimeout(s, 700 * (i + 1))); }
+  }
+  return pts.map(() => null);
+}
+function enKucukDikdortgen(ring) {                       // en küçük alanlı çevreleyen dikdörtgen
+  let best = null;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const dx = ring[i][0] - ring[j][0], dy = ring[i][1] - ring[j][1], l = Math.hypot(dx, dy); if (l < 0.5) continue;
+    const ux = dx / l, uy = dy / l; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const p of ring) { const a = p[0] * ux + p[1] * uy, b = -p[0] * uy + p[1] * ux; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+    const ar = (a1 - a0) * (b1 - b0);
+    if (!best || ar < best.ar) { const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2; best = { ar, c: [ca * ux - cb * uy, ca * uy + cb * ux], u: [ux, uy], v: [-uy, ux], L: (a1 - a0) / 2, W: (b1 - b0) / 2 }; }
+  }
+  if (best && best.W > best.L) best = { ...best, u: best.v, v: [-best.u[0], -best.u[1]], L: best.W, W: best.L };
+  return best;
+}
+function enKucukKare(X, z, keep) {                       // doğrusal en küçük kareler (normal denklemler, Gauss)
+  const n = X[0].length, M = Array.from({ length: n }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i < z.length; i++) { if (keep && !keep[i]) continue; for (let a = 0; a < n; a++) { M[a][n] += X[i][a] * z[i]; for (let b = 0; b < n; b++) M[a][b] += X[i][a] * X[i][b]; } }
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; if (Math.abs(M[p][c]) < 1e-9) return null; [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; } }
+  return M.map((r, i) => r[n] / r[i]);
+}
+function uydur(X, z) {                                   // sağlam uydurma: bir kez aykırıları at, yeniden uydur; maliyet kırpılmış karesel hata
+  let k = enKucukKare(X, z); if (!k) return null;
+  const res = (kk) => z.map((v, i) => v - X[i].reduce((s, x, a) => s + x * kk[a], 0));
+  const keep = res(k).map((e) => Math.abs(e) < 1.2); if (keep.filter(Boolean).length >= Math.max(X[0].length + 2, 0.6 * z.length)) k = enKucukKare(X, z, keep) || k;
+  return { k, cost: res(k).reduce((s, e) => s + Math.min(e * e, 2.25), 0) / z.length };
+}
+export async function catilarUret(D, log) {
+  const [E0, N0] = D.meta.origin, z0 = D.meta.z0, isler = [];
+  for (const b of D.bloklar) {
+    delete b.cati; if (b.a < 30) continue;
+    const o = enKucukDikdortgen(b.ring); if (!o || o.W < 1.6) continue;
+    let adim = Math.min(3, Math.max(0.8, Math.sqrt(b.a / 40))), S = [];
+    for (let dene = 0; dene < 3; dene++, adim *= 1.3) { S = [];
+      for (let t = -o.L + adim / 2; t < o.L; t += adim) for (let d = -o.W + adim / 2; d < o.W; d += adim) { const x = o.c[0] + o.u[0] * t + o.v[0] * d, y = o.c[1] + o.u[1] * t + o.v[1] * d; if (inside(b.ring, x, y) && ringDist(b.ring, x, y) >= 0.7) S.push([t, d, x, y]); }
+      if (S.length <= 64) break; }
+    if (S.length >= 8) isler.push({ b, o, S });
+  }
+  // yakın binalar aynı istekte: 40 m'lik hücre sırasına göre diz, ~240 noktalık paketler
+  isler.sort((p, q) => (Math.floor(p.o.c[0] / 40) - Math.floor(q.o.c[0] / 40)) || (p.o.c[1] - q.o.c[1]));
+  const paket = []; let cur = [];
+  for (const w of isler) { if (cur.length && cur.reduce((s, x) => s + x.S.length, 0) + w.S.length > 240) { paket.push(cur); cur = []; } cur.push(w); } if (cur.length) paket.push(cur);
+  log(`${isler.length} binanın çatısı LiDAR'dan ölçülüyor…`, 0.03); let bitti = 0;
+  await pool(paket, async (pk) => { const zs = await identifyCok('WALLONIE_MNS_2021_2022', pk.flatMap((w) => w.S.map((s) => [r2(s[2] + E0), r2(s[3] + N0)]))); let i = 0; for (const w of pk) w.z = w.S.map(() => { const v = zs[i++]; return v == null ? null : v - z0; }); log(null, 0.03 + 0.94 * (++bitti / paket.length)); }, 5);
+  const say = { besik: 0, kirma: 0, tek: 0, duz: 0, belirsiz: 0, kucuk: D.bloklar.length - isler.length };
+  for (const { b, o, S, z } of isler) {
+    const ok = S.map((s, i) => i).filter((i) => z[i] != null); if (ok.length < 8) { say.belirsiz++; continue; }
+    const zz = ok.map((i) => z[i]), T = ok.map((i) => S[i][0]), Dd = ok.map((i) => S[i][1]), zt = b.zg + b.h;
+    const duz = uydur(zz.map(() => [1]), zz);
+    const aday = [
+      ['besik', uydur(Dd.map((d) => [1, o.W - Math.abs(d)]), zz), o.W],
+      ['besik2', uydur(T.map((t) => [1, o.L - Math.abs(t)]), zz), o.L],
+      ['kirma', uydur(T.map((t, i) => [1, Math.min(o.W - Math.abs(Dd[i]), o.L - Math.abs(t))]), zz), o.W],
+      ['tek', uydur(T.map((t, i) => [1, t, Dd[i]]), zz), 0],
+    ].filter(([ad, f, yari]) => { if (!f) return false; const [a, s, q] = f.k;
+      if (ad === 'tek') { const eg = Math.hypot(s, q), fark = 2 * (Math.abs(s) * o.L + Math.abs(q) * o.W); return eg >= 0.07 && eg <= 1 && fark >= 0.8 && a - fark / 2 > b.zg + 1.5; }
+      return s >= 0.18 && s <= 2.2 && s * yari >= 0.8 && s * yari <= 10 && a > b.zg + 1.5 && Math.abs(a - zt) < 2.5; });
+    for (const c of aday) if (c[0] === 'kirma') c[1].cost *= 1.12;              // kırma ancak belirgin biçimde daha iyiyse
+    aday.sort((p, q) => p[1].cost - q[1].cost);
+    const en = aday[0];
+    if (en && en[1].cost < 0.6 * duz.cost && Math.sqrt(en[1].cost) < 0.75) {
+      const [ad, f] = en, [a, s, q] = f.k, c = o.c, pl = (A, bx, by) => [r2(A - bx * c[0] - by * c[1]), +bx.toFixed(4), +by.toFixed(4)];   // z = A + bx·(x−cx) + by·(y−cy)
+      const yan = [pl(a + s * o.W, -s * o.v[0], -s * o.v[1]), pl(a + s * o.W, s * o.v[0], s * o.v[1])], uc = [pl(a + s * o.L, -s * o.u[0], -s * o.u[1]), pl(a + s * o.L, s * o.u[0], s * o.u[1])];
+      if (ad === 'besik') { b.cati = { t: 'b', p: yan }; say.besik++; } else if (ad === 'besik2') { b.cati = { t: 'b', p: uc }; say.besik++; }
+      else if (ad === 'kirma') { b.cati = { t: 'k', p: [...yan, ...uc] }; say.kirma++; }
+      else { b.cati = { t: 't', p: [pl(a, s * o.u[0] + q * o.v[0], s * o.u[1] + q * o.v[1])] }; say.tek++; }
+    } else if (Math.sqrt(duz.cost) < 0.6) say.duz++; else say.belirsiz++;
+  }
+  D.meta.adim = 3; D.meta.cati = say;
+  log('Çatılar hazır.', 1);
+  return say;
+}
 export const kayitGuncelle = (D) => (acik ? yaz('sahne', acik, D) : null);
 let acik = null;                                    // açık modelin kayıt anahtarı
 export const onizlemeKaydet = (dataUrl) => (acik ? yaz('onizleme', acik, dataUrl) : null);
@@ -393,7 +477,7 @@ export function sahaHazir() {
         ac.type = 'button'; ac.className = 'kart';
         const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
         const b = document.createElement('b'); b.textContent = x.m.adres;
-        const s = document.createElement('small'); s.textContent = [x.m.adim === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        const s = document.createElement('small'); s.textContent = [x.m.adim === 3 ? 'Adım 3 · Çatılar' : x.m.adim === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
         ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
         x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
         x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });
