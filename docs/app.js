@@ -16,6 +16,8 @@ msg('3B MODEL KURULUYOR');
 // Adım 1'de çit, bahçe duvarı ve tel çit çizilmez (kullanıcı kararı); veri kayıtta durur.
 const CIZ_SINIR = false;
 if (!CIZ_SINIR) { D.hedges = []; D.fences = []; D.walls = []; delete D.report.sayilar['Çit hattı']; }
+const CIZ_LAMBA = false;                // sokak lambaları ve direkler de çizilmez
+if (!CIZ_LAMBA) D.poles = [];
 document.getElementById('bAdres').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); location.reload(); });
 const AVG = index.avg;
 
