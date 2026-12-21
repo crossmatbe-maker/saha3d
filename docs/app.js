@@ -9,8 +9,8 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=9';
-const index = await (await fetch('./data/index.json?v=9')).json();
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=10';
+const index = await (await fetch('./data/index.json?v=10')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
@@ -57,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=9`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=9`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=10`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=10`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');
@@ -660,27 +660,26 @@ function blokKur(list, catili) {
   const g = so.geo(); g.computeVertexNormals();
   return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
 }
-let catiMesh = null;
-const ADIM_AD = ['', 'ADIM 1 · SAHA MODELİ', 'ADIM 2 · BLOKLAR', 'ADIM 3 · ÇATILAR'];
-async function adimSec(n) {
-  const bs = [1, 2, 3].map((k) => $('adim' + k)), d = $('adimDurum'), kilit = (v) => bs.forEach((x) => { x.disabled = v; });
-  if ((n === 2 && !blokMesh) || (n === 3 && !catiMesh)) {
+const ADIM_AD = ['', 'ADIM 1 · SAHA MODELİ', 'ADIM 2 · BLOKLAR'];
+async function adimSec(n) {                              // Adım 2 = bloklar + çatılar (tek adım)
+  const bs = [1, 2].map((k) => $('adim' + k)), d = $('adimDurum'), kilit = (v) => bs.forEach((x) => { x.disabled = v; });
+  if (n === 2 && !blokMesh) {
     kilit(true); d.hidden = false;
     try {
       const lg = (t) => { if (t) d.textContent = t; };
-      if (!D0.bloklar) { await bloklarUret(D0, lg); await kayitGuncelle(D0); }
-      if (n === 3 && !D0.meta.cati) { await catilarUret(D0, lg); await kayitGuncelle(D0); }
-      d.textContent = n === 3 ? 'Çatılar kuruluyor…' : 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
-      if (n === 3) catiMesh = blokKur(D0.bloklar, true); else blokMesh = blokKur(D0.bloklar, false);
+      if (!D0.bloklar) await bloklarUret(D0, lg);
+      if (!D0.meta.cati) { await catilarUret(D0, lg); D0.meta.adim = 2; await kayitGuncelle(D0); }
+      d.textContent = 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
+      blokMesh = blokKur(D0.bloklar, true);
     } catch (e) { d.textContent = e.message || String(e); kilit(false); setTimeout(() => { d.hidden = true; }, 6000); return; }
     kilit(false); d.hidden = true;
   }
-  if (blokMesh) blokMesh.visible = n === 2; if (catiMesh) catiMesh.visible = n === 3;
+  if (blokMesh) blokMesh.visible = n === 2;
   bs.forEach((x, i) => x.setAttribute('aria-pressed', n === i + 1));
   $('subtitle').textContent = ADIM_AD[n];
   if (D0.meta.adim !== n) { D0.meta.adim = n; kayitGuncelle(D0); }
   placeShadow && placeShadow(); setTimeout(onizle, 600);
 }
-[1, 2, 3].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
-if (D0.meta.adim >= 2 && D0.bloklar) adimSec(D0.meta.adim === 3 && D0.meta.cati ? 3 : 2);
+[1, 2].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
+if (D0.meta.adim >= 2 && D0.bloklar) adimSec(2);
 window.__ready = true; window.__dbg = { D, D0, scene, sun, renderer, camera, controls, idle: () => !fly };
