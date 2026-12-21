@@ -13,6 +13,9 @@ import { sahaHazir, onizlemeKaydet } from './uret.js';
 const index = await (await fetch('./data/index.json')).json();
 const D = await sahaHazir();            // adres ekranı; veri hazır olunca devam eder
 msg('3B MODEL KURULUYOR');
+// Adım 1'de çit, bahçe duvarı ve tel çit çizilmez (kullanıcı kararı); veri kayıtta durur.
+const CIZ_SINIR = false;
+if (!CIZ_SINIR) { D.hedges = []; D.fences = []; D.walls = []; delete D.report.sayilar['Çit hattı']; }
 document.getElementById('bAdres').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); location.reload(); });
 const AVG = index.avg;
 
@@ -583,7 +586,7 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
   $('adres').textContent = `${m.adres} · ${m.lat.toFixed(5)}° K, ${m.lon.toFixed(5)}° D`;
   const steps = [['1.1 Konum', 'bulundu'], ['1.2 Parsel', s['Parsel alanı']], ['1.3 Arazi', `kot farkı ${s['Arazi kot farkı']}`], ['1.4 Yollar', `${D.roads.length} yüzey`],
     ['1.5 Zemin örtüsü', 'ortofoto'], ['1.6 Komşu yapılar', 'bu adımda çizilmiyor'], ['1.7 Yol yüzeyleri', `${D.sidewalks.length} kaldırım`],
-    ['1.8 Yeşil alanlar', `${D.hedges.length} çit`], ['1.9 Ağaçlar', String(D.trees.length)], ['1.10 Gökyüzü ve güneş', 'gerçek konum']];
+    ['1.8 Yeşil alanlar', 'çim'], ['1.9 Ağaçlar', String(D.trees.length)], ['1.10 Gökyüzü ve güneş', 'gerçek konum']];
   $('steps').innerHTML = steps.map(([a, b]) => `<li>${a}<span>${b}</span></li>`).join('');
   $('tests').innerHTML = R.tests.map(([a, ok, d]) => `<li class="${ok ? '' : 'fail'}">${a}<small>${d}</small></li>`).join('');
   $('nums').innerHTML = Object.entries(s).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');

@@ -284,7 +284,7 @@ export async function uret(adresMetni, log, R = 400) {
     report: { tests,
       sayilar: { 'Parsel alanı': tgt ? `${Math.round(tgt.area)} m²` : '-', 'Ağaç': String(outTrees.length), 'Çit hattı': String(hedges.length),
         'Arazi kot farkı': `${(zmax - zmin).toFixed(1)} m`, 'Deniz seviyesinden yükseklik': `${z0.toFixed(1)} m` },
-      uyarilar: ['LiDAR 2021-2022 uçuşuna ait: sonradan değişen arazi ve ağaçlar farklı olabilir.', 'Bu adımda binalar çizilmez; yol ve kaldırım dışındaki her yer çim gösterilir.', 'Kadastro sınırı haritacı ölçümü değildir.'] },
+      uyarilar: ['LiDAR 2021-2022 uçuşuna ait: sonradan değişen arazi ve ağaçlar farklı olabilir.', 'Bu adımda binalar, çitler ve bahçe duvarları çizilmez; yol ve kaldırım dışındaki her yer çim gösterilir.', 'Kadastro sınırı haritacı ölçümü değildir.'] },
     ortho: { half, url: `${A}/IMAGERIE/ORTHO_LAST/MapServer/export?${new URLSearchParams({ bbox: [E0 - half, N0 - half, E0 + half, N0 + half].map((v) => v.toFixed(2)).join(','), bboxSR: 3812, imageSR: 3812, size: '2048,2048', format: 'jpg', f: 'image' })}` },
     terrain: { x0: r2(X0 - E0), y0: r2(Y0 - N0), cell, n: nx, z: Array.from(Z, (v) => r2(v - z0)) },
     parcels, buildings: [],
