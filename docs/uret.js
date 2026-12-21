@@ -281,7 +281,7 @@ export async function uret(adresMetni, log, R = 400) {
     ["Ağaç boyları LiDAR'dan ölçüldü", outTrees.length > 0, `${outTrees.length} ağaç`],
   ];
   return {
-    meta: { adres, lat: +ll.y.toFixed(6), lon: +ll.x.toFixed(6), z0: r2(z0), radius: R, parsel: target || '', serbest: free,
+    meta: { adres, origin: [r2(E0), r2(N0)], adim: 1, lat: +ll.y.toFixed(6), lon: +ll.x.toFixed(6), z0: r2(z0), radius: R, parsel: target || '', serbest: free,
       uretim: new Date().toISOString().slice(0, 10), kaynak: 'Service public de Wallonie - ICAR, CADMAP, PICC, LiDAR MNS/MNT 2021-2022, ORTHO' },
     report: { tests,
       sayilar: { 'Parsel alanı': tgt ? `${Math.round(tgt.area)} m²` : '-', 'Ağaç': String(outTrees.length), 'Çit hattı': String(hedges.length),
@@ -313,6 +313,51 @@ async function kayitlar() {
       .sort((a, b) => (b.m.kayit || b.m.uretim || '').localeCompare(a.m.kayit || a.m.uretim || ''));
   } catch { return []; }
 }
+
+// ---- Adım 2: mevcut yapılar düz blok olarak (taban izi + gerçek yükseklik) ----------
+export async function bloklarUret(D, log) {
+  const R = D.meta.radius || 400;
+  if (!D.meta.origin) {                                  // eski kayıtlarda köken yok: adres yeniden sorgulanır
+    const a = adresCoz(D.meta.yazilan || D.meta.adres.replace(/\s*\(.*\)$/, '')), q = (t) => t.replace(/'/g, "''");
+    const yer = a.cp ? `CODE_POSTAL='${a.cp}'` : `(UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}'))`;
+    const fs = await query(`${A}/DONNEES_BASE/ICAR_ADR_PT/MapServer/1`, { where: `(UPPER(RUE_NM)=UPPER('${q(a.rue)}') OR UPPER(RUE_NM_ALT)=UPPER('${q(a.rue)}')) AND ${yer} AND ADR_NUMERO='${q(a.numero)}'`, z: false, fields: 'OBJECTID' });
+    if (!fs.length) throw new Error('Adres yeniden bulunamadı; modeli "Yeniden çek" ile yenileyin.');
+    D.meta.origin = [fs[0].geometry.x, fs[0].geometry.y];
+  }
+  const [E0, N0] = D.meta.origin, z0 = D.meta.z0, bb = [E0 - R, N0 - R, E0 + R, N0 + R];
+  log('Yapı izleri ve saçak yükseklikleri çekiliyor…', 0.05);
+  const [bPoly, bLine] = await Promise.all([query(`${PICC}/11`, { bbox: bb, fields: 'NATUR_CODE' }), query(`${PICC}/9`, { bbox: bb, fields: 'NATUR_DESC' })]);
+  // saçak çizgileri: 20 m'lik ızgarada dizinle
+  const cellOf = (x, y) => `${Math.floor(x / 20)},${Math.floor(y / 20)}`, grid = new Map(), lines = [];
+  for (const f of bLine) { const d = (f.attributes.NATUR_DESC || '').toLowerCase(); if (!/corniche|bord|toit/.test(d)) continue;
+    for (const pa of (f.geometry && f.geometry.paths) || []) { const zs = pa.filter((p) => p.length > 2 && p[2]).map((p) => p[2]); if (!zs.length || pa.length < 2) continue;
+      const pts = []; for (let i = 0; i < pa.length; i++) { pts.push([pa[i][0] - E0, pa[i][1] - N0]); if (i) pts.push([(pa[i][0] + pa[i - 1][0]) / 2 - E0, (pa[i][1] + pa[i - 1][1]) / 2 - N0]); }
+      const id = lines.push({ pts, zs }) - 1; for (const k of new Set(pts.map((p) => cellOf(p[0], p[1])))) (grid.get(k) || grid.set(k, []).get(k)).push(id); } }
+  const med = (v) => { const s = v.slice().sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+  const out = [];
+  for (const f of bPoly) {
+    const rr = f.geometry && f.geometry.rings && f.geometry.rings[0]; if (!rr || rr.length < 4) continue;
+    let ring = rr.map((p) => [r2(p[0] - E0), r2(p[1] - N0)]); if (ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring = ring.slice(0, -1);
+    const ar = area(ring); if (ar < 4 || !ring.some((p) => Math.hypot(p[0], p[1]) <= R)) continue;
+    const zs = rr.filter((p) => p.length > 2 && p[2]).map((p) => p[2]);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of ring) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const cand = new Set(); for (let i = Math.floor((x0 - 1) / 20); i <= Math.floor((x1 + 1) / 20); i++) for (let j = Math.floor((y0 - 1) / 20); j <= Math.floor((y1 + 1) / 20); j++) for (const id of grid.get(`${i},${j}`) || []) cand.add(id);
+    const eave = []; for (const id of cand) { const l = lines[id]; let k = 0; for (const p of l.pts) if (inside(ring, p[0], p[1]) || ringDist(ring, p[0], p[1]) < 0.6) k++; if (k >= 0.6 * l.pts.length) eave.push(...l.zs); }
+    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; if (!inside(ring, cx, cy)) { cx = (ring[0][0] + ring[1][0] + ring[2][0]) / 3; cy = (ring[0][1] + ring[1][1] + ring[2][1]) / 3; }
+    out.push({ n: f.attributes.NATUR_CODE, ring, zg: zs.length ? med(zs) : null, ze: eave.length ? med(eave) : null, c: [cx, cy], a: Math.round(ar) });
+  }
+  const need = out.filter((b) => b.ze == null || b.zg == null);
+  log(`${out.length} yapı bulundu; ${need.length} tanesinin yüksekliği LiDAR'dan ölçülüyor…`, 0.3);
+  const mns = await pool(need, (b) => identify('WALLONIE_MNS_2021_2022', b.c[0] + E0, b.c[1] + N0), 10, (k) => log(null, 0.3 + 0.33 * k));
+  const mnt = await pool(need, (b) => identify('WALLONIE_MNT_2021_2022', b.c[0] + E0, b.c[1] + N0), 10, (k) => log(null, 0.63 + 0.33 * k));
+  need.forEach((b, i) => { if (b.zg == null) b.zg = mnt[i]; if (b.ze == null && mns[i] != null && b.zg != null) { b.ze = Math.max(mns[i], b.zg + 2.2); b.lidar = 1; } });
+  const tgt = D.parcels.find((p) => p.capakey === D.meta.parsel);
+  D.bloklar = out.filter((b) => b.zg != null && b.ze != null).map((b) => ({ n: b.n, ring: b.ring, a: b.a, zg: r2(b.zg - z0), h: r2(Math.min(45, Math.max(2.2, b.ze - b.zg))), ...(b.lidar ? { lidar: 1 } : {}), ...(tgt && inside(tgt.ring, b.c[0], b.c[1]) ? { mevcut: 1 } : {}) }));
+  D.meta.adim = 2;
+  log(`${D.bloklar.length} blok hazır.`, 1);
+  return D.bloklar;
+}
+export const kayitGuncelle = (D) => (acik ? yaz('sahne', acik, D) : null);
 let acik = null;                                    // açık modelin kayıt anahtarı
 export const onizlemeKaydet = (dataUrl) => (acik ? yaz('onizleme', acik, dataUrl) : null);
 
@@ -348,7 +393,7 @@ export function sahaHazir() {
         ac.type = 'button'; ac.className = 'kart';
         const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
         const b = document.createElement('b'); b.textContent = x.m.adres;
-        const s = document.createElement('small'); s.textContent = [x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        const s = document.createElement('small'); s.textContent = [x.m.adim === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
         ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
         x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
         x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });

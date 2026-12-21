@@ -9,9 +9,10 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet } from './uret.js?v=7';
-const index = await (await fetch('./data/index.json?v=7')).json();
-const D = await sahaHazir();            // adres ekranı; veri hazır olunca devam eder
+import { sahaHazir, onizlemeKaydet, bloklarUret, kayitGuncelle } from './uret.js?v=8';
+const index = await (await fetch('./data/index.json?v=8')).json();
+const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
+const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
 // Adım 1'de çit, bahçe duvarı ve tel çit çizilmez (kullanıcı kararı); veri kayıtta durur.
 const CIZ_SINIR = false;
@@ -56,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=7`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=7`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=8`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=8`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');
@@ -619,9 +620,41 @@ renderer.setAnimationLoop(() => {
   if (vis) { pin.style.left = `${(tmp.x + 1) / 2 * innerWidth}px`; pin.style.top = `${(1 - tmp.y) / 2 * innerHeight}px`; }
 });
 $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 600);
-setTimeout(() => {                                  // ana sayfadaki kart için küçük görüntü
-  try { renderer.render(scene, camera); const k = document.createElement('canvas'); k.width = 480; k.height = 300;
-    const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
-    k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* görüntü alınamazsa kart resimsiz kalır */ }
-}, 3500);
-window.__ready = true; window.__dbg = { D, scene, sun, renderer, camera, controls, idle: () => !fly };
+setTimeout(() => onizle(), 3500);                          // ana sayfadaki kart için küçük görüntü
+// ---------------------------------------------------------------- Adım 2: bloklar
+let blokMesh = null;
+const onizle = () => { try { renderer.render(scene, camera); const k = document.createElement('canvas'); k.width = 480; k.height = 300;
+  const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
+  k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* resimsiz kalır */ } };
+function blokKur(list) {
+  const so = new Soup(), U = [0, 0], col = (b) => (b.mevcut ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]);
+  for (const b of list) {
+    let r = b.ring, sa = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) sa += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+    if (sa < 0) r = r.slice().reverse();                                  // saat yönü tersine
+    let zb = 1e9; for (const p of r) zb = Math.min(zb, hAt(p[0], p[1])); zb = Math.min(zb, b.zg) - 0.4; const zt = b.zg + b.h, c = col(b);
+    for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; so.quad(P3(p[0], p[1], zb), P3(q[0], q[1], zb), P3(q[0], q[1], zt), P3(p[0], p[1], zt), U, U, U, U, c); }
+    for (const t of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) so.tri(P3(r[t[0]][0], r[t[0]][1], zt), P3(r[t[1]][0], r[t[1]][1], zt), P3(r[t[2]][0], r[t[2]][1], zt), U, U, U, c);
+  }
+  const g = so.geo(); g.computeVertexNormals();
+  return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true })));
+}
+async function adimSec(n) {
+  const b1 = $('adim1'), b2 = $('adim2'), d = $('adimDurum');
+  if (n === 2 && !blokMesh) {
+    b1.disabled = b2.disabled = true; d.hidden = false;
+    try {
+      if (!D0.bloklar) { await bloklarUret(D0, (t) => { if (t) d.textContent = t; }); await kayitGuncelle(D0); }
+      d.textContent = 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
+      blokMesh = blokKur(D0.bloklar);
+    } catch (e) { d.textContent = e.message || String(e); b1.disabled = b2.disabled = false; setTimeout(() => { d.hidden = true; }, 6000); return; }
+    b1.disabled = b2.disabled = false; d.hidden = true;
+  }
+  if (blokMesh) blokMesh.visible = n === 2;
+  b1.setAttribute('aria-pressed', n === 1); b2.setAttribute('aria-pressed', n === 2);
+  $('subtitle').textContent = n === 2 ? 'ADIM 2 · BLOKLAR' : 'ADIM 1 · SAHA MODELİ';
+  if (D0.meta.adim !== n && (n === 1 || D0.bloklar)) { D0.meta.adim = n; kayitGuncelle(D0); }
+  placeShadow && placeShadow(); setTimeout(onizle, 600);
+}
+$('adim1').addEventListener('click', () => adimSec(1)); $('adim2').addEventListener('click', () => adimSec(2));
+if (D0.meta.adim === 2 && D0.bloklar) adimSec(2);
+window.__ready = true; window.__dbg = { D, D0, scene, sun, renderer, camera, controls, idle: () => !fly };

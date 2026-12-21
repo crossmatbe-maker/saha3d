@@ -1,6 +1,6 @@
 # Saha 3D
 
-Adres yazılınca çevresinin 3B saha modelini resmi harita verisinden üreten web sitesi (Adım 1: arazi, yollar, kaldırımlar, yeşil alan, ağaçlar, gökyüzü).
+Adres yazılınca çevresinin 3B saha modelini resmi harita verisinden üreten web sitesi (Adım 1: arazi, yollar, kaldırımlar, çim, gökyüzü; Adım 2: mevcut yapılar düz blok olarak). Ağaç, çit, lamba ve cephe ayrıntıları son aşamalara bırakılmıştır.
 
 - `docs/` — web sitesi. Tamamı tarayıcıda çalışır; sunucu yoktur. GitHub Pages bu klasörden yayınlar.
 - `araclar/` — aynı işi yapan Python betikleri (binalar dahil ayrıntılı sürüm için başvuru).

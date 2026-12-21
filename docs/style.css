@@ -106,3 +106,8 @@ dt{color:#6a766f}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #adresForm .row button{padding:12px 18px;border-radius:6px;font-size:14px}
 #adresGo{background:var(--dark);color:#fff}
 #adresForm button:disabled{opacity:.5;cursor:default}
+
+.adim{display:flex;gap:2px;background:#1728161a;border-radius:6px;padding:2px;flex:none}
+.adim button{padding:9px 11px!important;white-space:nowrap}
+#adimDurum{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--pad) + 64px);z-index:12;background:#182e27;color:#fff9eb;font-size:13px;padding:11px 16px;border-radius:6px;max-width:min(520px,90vw);box-shadow:0 8px 20px #0004}
+#adimDurum[hidden]{display:none}
