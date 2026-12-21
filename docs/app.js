@@ -18,6 +18,8 @@ const CIZ_SINIR = false;
 if (!CIZ_SINIR) { D.hedges = []; D.fences = []; D.walls = []; delete D.report.sayilar['Çit hattı']; }
 const CIZ_LAMBA = false;                // sokak lambaları ve direkler de çizilmez
 if (!CIZ_LAMBA) D.poles = [];
+const CIZ_BITKI = false;                // ağaçlar ve yakındaki ot öbekleri son aşamada eklenecek; veri kayıtta durur
+if (!CIZ_BITKI) { D.trees = []; delete D.report.sayilar['Ağaç']; D.report.tests = D.report.tests.filter((t) => !/^Ağaç/.test(t[0])); }
 document.getElementById('bAdres').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); location.reload(); });
 const AVG = index.avg;
 
@@ -479,7 +481,7 @@ const tuft = (() => {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), last = new THREE.Vector2(1e9, 1e9);
   const hash = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
   return { mat, update(cam) {
-    const gy = hAt(cam.position.x, -cam.position.z); if (cam.position.y - gy > 45) { mesh.count = 0; last.set(1e9, 1e9); return; }
+    const gy = hAt(cam.position.x, -cam.position.z); if (!CIZ_BITKI || cam.position.y - gy > 45) { mesh.count = 0; last.set(1e9, 1e9); return; }
     const f = new THREE.Vector3(); cam.getWorldDirection(f); const cx = cam.position.x + f.x * RAD * 0.55, cy = -(cam.position.z + f.z * RAD * 0.55);
     if (Math.hypot(cx - last.x, cy - last.y) < 3) return; last.set(cx, cy);
     const cell = 0.56, i0 = Math.floor((cx - RAD) / cell), j0 = Math.floor((cy - RAD) / cell), n = Math.ceil(2 * RAD / cell); let k = 0;
@@ -586,7 +588,7 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
   $('adres').textContent = `${m.adres} · ${m.lat.toFixed(5)}° K, ${m.lon.toFixed(5)}° D`;
   const steps = [['1.1 Konum', 'bulundu'], ['1.2 Parsel', s['Parsel alanı']], ['1.3 Arazi', `kot farkı ${s['Arazi kot farkı']}`], ['1.4 Yollar', `${D.roads.length} yüzey`],
     ['1.5 Zemin örtüsü', 'ortofoto'], ['1.6 Komşu yapılar', 'bu adımda çizilmiyor'], ['1.7 Yol yüzeyleri', `${D.sidewalks.length} kaldırım`],
-    ['1.8 Yeşil alanlar', 'çim'], ['1.9 Ağaçlar', String(D.trees.length)], ['1.10 Gökyüzü ve güneş', 'gerçek konum']];
+    ['1.8 Yeşil alanlar', 'çim'], ['1.9 Ağaçlar', 'son aşamada'], ['1.10 Gökyüzü ve güneş', 'gerçek konum']];
   $('steps').innerHTML = steps.map(([a, b]) => `<li>${a}<span>${b}</span></li>`).join('');
   $('tests').innerHTML = R.tests.map(([a, ok, d]) => `<li class="${ok ? '' : 'fail'}">${a}<small>${d}</small></li>`).join('');
   $('nums').innerHTML = Object.entries(s).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
