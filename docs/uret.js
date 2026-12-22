@@ -120,12 +120,16 @@ export async function uret(adresMetni, log, R = 400) {
   const addG = (pts) => { for (const p of pts) if (p.length > 2 && p[2]) ground.push([p[0], p[1], p[2]]); };
 
   // 1.4 Yollar ----------------------------------------------------------------
-  const roadsRaw = [];
+  const roadsRaw = [], ovaHam = [];
   for (const f of rPoly) {
     const rr = f.geometry && f.geometry.rings; if (!rr || !rr.length) continue;
     const bridge = !!(f.attributes.NIVEAU) || f.attributes.NATUR_CODE === 'OVA';
     if (!bridge) rr.forEach(addG);
-    roadsRaw.push({ bridge, rings: rr.map((r) => r.map((p) => L(p[0], p[1]))) });
+    let duz = null;
+    if (bridge) { ovaHam.push(rr[0].map((p) => [p[0], p[1]]));          // tabliye kotu: köşe kotlarına uydurulan düzlem (yerel koordinat, mutlak z)
+      const P = rr[0].filter((p) => p.length > 2 && p[2]); if (P.length >= 3) { const k = enKucukKare(P.map((p) => [1, p[0] - E0, p[1] - N0]), P.map((p) => p[2])); const zo = P.reduce((s, p) => s + p[2], 0) / P.length;
+        duz = k && Math.hypot(k[1], k[2]) < 0.12 ? k : [zo, 0, 0]; } }
+    roadsRaw.push({ bridge, duz, ust: bridge && f.attributes.NIVEAU !== 0, rings: rr.map((r) => r.map((p) => L(p[0], p[1]))) });
   }
   const roadLines = {};
   for (const f of rLine) for (const pa of (f.geometry && f.geometry.paths) || []) (roadLines[f.attributes.NATUR_DESC] ||= []).push(pa.map((p) => L(p[0], p[1])));
@@ -166,8 +170,8 @@ export async function uret(adresMetni, log, R = 400) {
   if (trees.length > 1400) { const k = trees.length / 1400; trees = trees.filter((t, i) => t[3] !== 'koru' || Math.floor(i / k) !== Math.floor((i - 1) / k)); }
   log(`1.5 Ağaçlar: ${trees.length}; boyları LiDAR'dan ölçülüyor…`, 0.2);
   const tp = trees.map((t) => [t[0], t[1]]);
-  const zs = await pool(tp, (p) => identify('WALLONIE_MNS_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.2 + 0.25 * k));
-  const zt = await pool(tp, (p) => identify('WALLONIE_MNT_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.45 + 0.25 * k));
+  const zs = await cokluKot('WALLONIE_MNS_2021_2022', tp, (k) => log(null, 0.2 + 0.25 * k));
+  const zt = await cokluKot('WALLONIE_MNT_2021_2022', tp, (k) => log(null, 0.45 + 0.25 * k));
   const outTrees = [];
   trees.forEach((t, i) => {
     const g = zt[i] ?? t[2]; let h = zs[i] != null && g != null ? zs[i] - g : null;
@@ -177,15 +181,22 @@ export async function uret(adresMetni, log, R = 400) {
   });
 
   // 1.3 Arazi -----------------------------------------------------------------
-  const gp = []; for (let y = bb[1] - 40; y <= bb[3] + 40.5; y += 40) for (let x = bb[0] - 40; x <= bb[2] + 40.5; x += 40) gp.push([x, y]);
+  const gp = [], gk = new Set(), ekle = (x, y) => { const k = `${Math.round(x * 2)},${Math.round(y * 2)}`; if (!gk.has(k)) { gk.add(k); gp.push([r2(x), r2(y)]); } };
+  for (let y = bb[1] - 40; y <= bb[3] + 40.5; y += 10) for (let x = bb[0] - 40; x <= bb[2] + 40.5; x += 10) ekle(x, y);
+  const ovaKutu = ovaHam.map((r) => { let x0 = 1e12, y0 = 1e12, x1 = -1e12, y1 = -1e12; for (const p of r) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); } return [x0, y0, x1, y1]; });
+  const hucre = 2.5, gX0 = bb[0] - 40, gY0 = bb[1] - 40;
+  for (const [x0, y0, x1, y1] of ovaKutu) for (let y = gY0 + Math.ceil((y0 - 30 - gY0) / hucre) * hucre; y <= y1 + 30; y += hucre) for (let x = gX0 + Math.ceil((x0 - 30 - gX0) / hucre) * hucre; x <= x1 + 30; x += hucre) if (x >= gX0 && y >= gY0 && x <= bb[2] + 40 && y <= bb[3] + 40) ekle(x, y);
   log(`1.3 Arazi: ${ground.length} kot noktası + ${gp.length} LiDAR zemin ölçümü…`, 0.7);
-  const gz = await pool(gp, (p) => identify('WALLONIE_MNT_2021_2022', p[0], p[1]), 10, (k) => log(null, 0.7 + 0.22 * k));
-  gp.forEach((p, i) => { if (gz[i] != null) ground.push([p[0], p[1], gz[i]]); });
+  const gz = await cokluKot('WALLONIE_MNT_2021_2022', gp, (k) => log(null, 0.7 + 0.22 * k));
+  // köprü ve altgeçit çevresinde resmi çizgi kotları üst tabliyeye ait olabilir: orada yalnız LiDAR zemini kullanılır
+  const ovaYakin = (x, y, d) => ovaKutu.some((b, k) => x > b[0] - d && x < b[2] + d && y > b[1] - d && y < b[3] + d && (inside(ovaHam[k], x, y) || ringDist(ovaHam[k], x, y) < d));
+  if (ovaHam.length) { const tut = ground.filter((g) => !ovaYakin(g[0], g[1], 6)); ground.length = 0; ground.push(...tut); }
+  gp.forEach((p, i) => { if (gz[i] != null && gz[i] > -100) ground.push([p[0], p[1], gz[i]]); });
   const seen = new Map();
   for (const g of ground) if (Number.isFinite(g[2])) seen.set(`${Math.round(g[0] * 5)},${Math.round(g[1] * 5)}`, g);
   const G = [...seen.values()];
   if (G.length < 10) throw new Error('Bu alan için yükseklik verisi alınamadı.');
-  const cell = 5, nx = Math.floor((2 * R + 80) / cell) + 1, X0 = bb[0] - 40, Y0 = bb[1] - 40;
+  const cell = hucre, nx = Math.floor((2 * R + 80) / cell) + 1, X0 = bb[0] - 40, Y0 = bb[1] - 40;
   let Z = new Float64Array(nx * nx).fill(NaN);
   const tri = Delaunator.from(G, (p) => p[0], (p) => p[1]).triangles;
   for (let t = 0; t < tri.length; t += 3) {
@@ -207,10 +218,14 @@ export async function uret(adresMetni, log, R = 400) {
     }
     Z = N;
   }
-  { const ker = [0.0219, 0.2285, 0.4992, 0.2285, 0.0219];              // gauss, sigma 0,8
-    for (const [sx, sy] of [[1, 0], [0, 1]]) { const N = new Float64Array(nx * nx);
-      for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) { let s = 0; for (let k = -2; k <= 2; k++) { const ii = Math.min(nx - 1, Math.max(0, i + k * sx)), jj = Math.min(nx - 1, Math.max(0, j + k * sy)); s += Z[jj * nx + ii] * ker[k + 2]; } N[j * nx + i] = s; }
-      Z = N; } }
+  { const ker = [0.0219, 0.2285, 0.4992, 0.2285, 0.0219];              // gauss; genelde 4 geçiş (yaklaşık 4 m), köprü çevresinde tek geçiş ki yarma ve dolgu silinmesin
+    const gec = (S) => { for (const [sx, sy] of [[1, 0], [0, 1]]) { const N = new Float64Array(nx * nx);
+      for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) { let s = 0; for (let k = -2; k <= 2; k++) { const ii = Math.min(nx - 1, Math.max(0, i + k * sx)), jj = Math.min(nx - 1, Math.max(0, j + k * sy)); s += S[jj * nx + ii] * ker[k + 2]; } N[j * nx + i] = s; }
+      S = N; } return S; };
+    const hafif = gec(Z); let guclu = hafif; for (let k = 0; k < 3; k++) guclu = gec(guclu);
+    Z = guclu;
+    if (ovaHam.length) for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) { const x = X0 + i * cell, y = Y0 + j * cell; if (!ovaYakin(x, y, 45)) continue;
+      const w = ovaYakin(x, y, 25) ? 1 : 0.5; Z[j * nx + i] = hafif[j * nx + i] * w + guclu[j * nx + i] * (1 - w); } }
   const ci = Math.round((E0 - X0) / cell), cj = Math.round((N0 - Y0) / cell), z0 = Z[cj * nx + ci];
   let zmin = 1e9, zmax = -1e9; for (const v of Z) { zmin = Math.min(zmin, v); zmax = Math.max(zmax, v); }
   log('Yol ve kaldırım yüzeyleri hazırlanıyor…', 0.93);
@@ -228,7 +243,7 @@ export async function uret(adresMetni, log, R = 400) {
   const roadPolys = [];
   for (const r of roadsRaw) {
     try { const rr = r.rings.filter((x) => x.length >= 4); if (!rr.length) continue;
-      for (const g of polys(gf.createPolygon(lring(rr[0]), rr.slice(1).map(lring)).buffer(0))) roadPolys.push([g, r.bridge]); } catch (e) { console.warn('yol', e && e.message); }
+      for (const g of polys(gf.createPolygon(lring(rr[0]), rr.slice(1).map(lring)).buffer(0))) roadPolys.push([g, r.bridge, r.duz, r.ust]); } catch (e) { console.warn('yol', e && e.message); }
   }
   let sidewalks = [];
   if (roadPolys.length) {
@@ -286,11 +301,11 @@ export async function uret(adresMetni, log, R = 400) {
     report: { tests,
       sayilar: { 'Parsel alanı': tgt ? `${Math.round(tgt.area)} m²` : '-', 'Ağaç': String(outTrees.length), 'Çit hattı': String(hedges.length),
         'Arazi kot farkı': `${(zmax - zmin).toFixed(1)} m`, 'Deniz seviyesinden yükseklik': `${z0.toFixed(1)} m` },
-      uyarilar: ['LiDAR 2021-2022 uçuşuna ait: sonradan değişen arazi ve ağaçlar farklı olabilir.', 'Bu adımda binalar, çitler, bahçe duvarları, sokak lambaları ve ağaçlar çizilmez; yol ve kaldırım dışındaki her yer çim gösterilir.', 'Kadastro sınırı haritacı ölçümü değildir.'] },
+      uyarilar: ['LiDAR 2021-2022 uçuşuna ait: sonradan değişen arazi ve ağaçlar farklı olabilir.', 'Mevcut yapılar sade blok olarak gösterilir, çatı biçimi LiDAR ölçümüne uydurulur. Çit, bahçe duvarı, sokak lambası ve ağaçlar son aşamada eklenecek; yol ve kaldırım dışındaki her yer çim gösterilir.', 'Kadastro sınırı haritacı ölçümü değildir.'] },
     ortho: { half, url: `${A}/IMAGERIE/ORTHO_LAST/MapServer/export?${new URLSearchParams({ bbox: [E0 - half, N0 - half, E0 + half, N0 + half].map((v) => v.toFixed(2)).join(','), bboxSR: 3812, imageSR: 3812, size: '2048,2048', format: 'jpg', f: 'image' })}` },
     terrain: { x0: r2(X0 - E0), y0: r2(Y0 - N0), cell, n: nx, z: Array.from(Z, (v) => r2(v - z0)) },
     parcels, buildings: [],
-    roads: roadPolys.map(([g, bridge]) => ({ ...ringOut(g), bridge })),
+    roads: roadPolys.map(([g, bridge, duz, ust]) => ({ ...ringOut(g), bridge, ...(duz ? { duz: [r2(duz[0] - z0), +duz[1].toFixed(4), +duz[2].toFixed(4)], ust } : {}) })),
     sidewalks: sidewalks.map(ringOut), zebra,
     lines: roadLines['Marquage - Ligne continue'] || [], curbs: [...(roadLines['Voirie - Bord'] || []), ...(roadLines.Bordure || [])],
     axes, trees: outTrees, hedges, fences, walls, woods, poles, water,
@@ -348,12 +363,12 @@ export async function bloklarUret(D, log) {
   }
   const need = out.filter((b) => b.ze == null || b.zg == null);
   log(`${out.length} yapı bulundu; ${need.length} tanesinin yüksekliği LiDAR'dan ölçülüyor…`, 0.3);
-  const mns = await pool(need, (b) => identify('WALLONIE_MNS_2021_2022', b.c[0] + E0, b.c[1] + N0), 10, (k) => log(null, 0.3 + 0.33 * k));
-  const mnt = await pool(need, (b) => identify('WALLONIE_MNT_2021_2022', b.c[0] + E0, b.c[1] + N0), 10, (k) => log(null, 0.63 + 0.33 * k));
+  const np = need.map((b) => [b.c[0] + E0, b.c[1] + N0]);
+  const mns = await cokluKot('WALLONIE_MNS_2021_2022', np, (k) => log(null, 0.3 + 0.33 * k));
+  const mnt = await cokluKot('WALLONIE_MNT_2021_2022', np, (k) => log(null, 0.63 + 0.33 * k));
   need.forEach((b, i) => { if (b.zg == null) b.zg = mnt[i]; if (b.ze == null && mns[i] != null && b.zg != null) { b.ze = Math.max(mns[i], b.zg + 2.2); b.lidar = 1; } });
   const tgt = D.parcels.find((p) => p.capakey === D.meta.parsel);
   D.bloklar = out.filter((b) => b.zg != null && b.ze != null).map((b) => ({ n: b.n, ring: b.ring, a: b.a, zg: r2(b.zg - z0), h: r2(Math.min(45, Math.max(2.2, b.ze - b.zg))), ...(b.lidar ? { lidar: 1 } : {}), ...(tgt && inside(tgt.ring, b.c[0], b.c[1]) ? { mevcut: 1 } : {}) }));
-  D.meta.adim = 2;
   log(`${D.bloklar.length} blok hazır.`, 1);
   return D.bloklar;
 }
@@ -363,13 +378,18 @@ async function identifyCok(service, pts) {
     mapExtent: `${pts[0][0] - 400},${pts[0][1] - 400},${pts[0][0] + 400},${pts[0][1] + 400}`, imageDisplay: '1600,1600,96', returnGeometry: 'false', f: 'json' });
   for (let i = 0; i < 3; i++) {
     try {
-      const r = await fetch(`${A}/RELIEF/${service}/MapServer/identify`, { method: 'POST', body });
+      const r = await fetch(`${A}/RELIEF/${service}/MapServer/identify`, { method: 'POST', body, signal: AbortSignal.timeout(45000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json(); if (!d.results || d.results.length !== pts.length) throw new Error('eksik yanıt');
       return d.results.map((x) => { const v = parseFloat(x.attributes['Stretch.Pixel Value']); return Number.isFinite(v) ? v : null; });
     } catch { await new Promise((s) => setTimeout(s, 700 * (i + 1))); }
   }
   return pts.map(() => null);
+}
+async function cokluKot(service, pts, tick) {            // çok noktanın kotu: 250'lik paketler, 5 eşzamanlı istek
+  if (!pts.length) return [];
+  const pk = []; for (let k = 0; k < pts.length; k += 250) pk.push(pts.slice(k, k + 250).map((p) => [r2(p[0]), r2(p[1])])); let b = 0;
+  return (await pool(pk, async (q) => { const z = await identifyCok(service, q); if (tick) tick(++b / pk.length); return z; }, 5)).flat().map((v) => (v != null && v > -100 ? v : null));
 }
 function enKucukDikdortgen(ring) {                       // en küçük alanlı çevreleyen dikdörtgen
   let best = null;
@@ -437,7 +457,7 @@ export async function catilarUret(D, log) {
       else { b.cati = { t: 't', p: [pl(a, s * o.u[0] + q * o.v[0], s * o.u[1] + q * o.v[1])] }; say.tek++; }
     } else if (Math.sqrt(duz.cost) < 0.6) say.duz++; else say.belirsiz++;
   }
-  D.meta.adim = 2; D.meta.cati = say;
+  D.meta.cati = say;
   log('Çatılar hazır.', 1);
   return say;
 }
@@ -458,7 +478,8 @@ export function sahaHazir() {
         const k = anahtar(metin); let D = yenile ? null : await oku('sahne', k);
         if (D) { durum.textContent = 'Kayıtlı model açılıyor…'; bar.style.width = '100%'; }
         else {
-          D = await uret(metin, (t, f) => { if (t) durum.textContent = t; if (f != null) bar.style.width = `${Math.round(f * 100)}%`; });
+          const lg = (a, b) => (t, f) => { if (t) durum.textContent = t; if (f != null) bar.style.width = `${Math.round((a + (b - a) * f) * 100)}%`; };
+          D = await uret(metin, lg(0, 0.6)); await bloklarUret(D, lg(0.6, 0.8)); await catilarUret(D, lg(0.8, 1)); D.meta.adim = 1;
           D.meta.yazilan = metin; D.meta.kayit = new Date().toISOString();
           await yaz('sahne', k, D);
         }
@@ -477,7 +498,7 @@ export function sahaHazir() {
         ac.type = 'button'; ac.className = 'kart';
         const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
         const b = document.createElement('b'); b.textContent = x.m.adres;
-        const s = document.createElement('small'); s.textContent = [x.m.adim >= 3 ? 'Adım 3 · Arsa' : x.m.adim >= 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        const s = document.createElement('small'); s.textContent = ['Adım 1', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
         ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
         x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
         x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });

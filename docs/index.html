@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saha Modeli · Adım 1</title>
 <meta name="claude:search" content="Adres yazılınca çevresini resmi harita verisinden üreten 3B saha modeli. Arazi, yollar, ağaçlar ve gökyüzü döndürülüp yakınlaştırılarak incelenir; saat ve mevsim değiştirilir, parseller ve gri maket açılıp kapatılır. Koyu yeşil ve krem panelli bir 3B görüntüleyici; site model, saha maketi, çevre modeli olarak da bilinir.">
-<link rel="stylesheet" href="./style.css?v=12">
+<link rel="stylesheet" href="./style.css?v=13">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
@@ -21,7 +21,7 @@
 <nav class="panel" aria-label="Görünümler">
   <button id="bAdres">Ana sayfa</button>
   <i></i>
-  <span class="adim" role="group" aria-label="Adım"><button id="adim1" aria-pressed="true">1 Saha</button><button id="adim2" aria-pressed="false">2 Bloklar</button><button id="adim3" aria-pressed="false">3 Arsa</button></span>
+  <button id="tArsa" aria-pressed="false">Arsa seç</button>
   <i></i>
   <button data-view="sokak" class="active">Sokaktan</button>
   <button data-view="parsel">Parselden</button>
@@ -35,7 +35,7 @@
 </nav>
 
 <aside id="report" class="panel">
-  <h2 id="adimBaslik">Adım 1 · Saha</h2>
+  <h2 id="adimBaslik">Adım 1</h2>
   <p id="adres" class="adres"></p>
   <ol id="steps" class="steps"></ol>
   <h3>Otomatik testler</h3>
@@ -63,13 +63,13 @@
 <div id="adimDurum" role="status" hidden></div>
 <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır</div>
 
-<script type="module" src="./app.js?v=12"></script>
+<script type="module" src="./app.js?v=13"></script>
 
 <div id="baslangic">
   <main id="ana" hidden>
     <header>
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 27V12l8-5v20M12 27V9l9-5v23M21 27V12l7 3v12M2 27h28M8 15v2M8 20v2M16 12v2M16 17v2M16 22v2M25 18v2M25 23v1"/></svg>
-      <div><h1>Saha 3D</h1><p>Adresten 3B saha modeli. Adım 1: arazi, yollar, kaldırımlar, çim, gökyüzü. Adım 2: mevcut evler çatılı blok olarak. Adım 3: proje arsası (bitişik parselleri tıklayarak ekleme).</p></div>
+      <div><h1>Saha 3D</h1><p>Adresten 3B saha modeli. Adım 1: arazi, yollar, köprüler, çatılı mevcut yapılar ve proje arsası.</p></div>
       <button type="button" id="yeniBtn">+ Yeni model</button>
     </header>
     <h2 id="kayitBaslik" hidden>Kayıtlı modeller</h2>
