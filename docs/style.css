@@ -147,3 +147,13 @@ dt{color:#6a766f}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #pKatman span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pKatman small{color:#7a857e;font-size:11px}
 #pKatman select{font-size:11.5px;padding:4px 5px;border-radius:4px;background:#e8e9df;border:0}
+#proje .secim{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;margin-bottom:10px}
+#proje .secim label{display:flex;gap:6px;align-items:center}
+#sLog{height:190px;overflow:auto;border:1px solid #deded6;border-radius:6px;padding:8px;background:#fff;display:flex;flex-direction:column;gap:6px}
+#sLog p{margin:0;font-size:12px;line-height:1.4;padding:7px 9px;border-radius:8px;max-width:88%;overflow-wrap:anywhere}
+#sLog .siz{align-self:flex-end;background:var(--dark);color:#fff}
+#sLog .site{align-self:flex-start;background:#e8e9df;color:#1d2a24}
+#sForm{display:flex;gap:6px;margin:8px 0}
+#sForm input{flex:1;min-width:0;font-size:13px;padding:9px 10px;border-radius:5px;border:1px solid #cfd0c6;background:#fff}
+#sForm button{background:var(--dark);color:#fff;font-size:12px;padding:9px 12px;border-radius:5px}
+@media (min-width:861px) and (max-width:1320px){nav{max-width:calc(100vw - 2*var(--pad) - 232px)}}

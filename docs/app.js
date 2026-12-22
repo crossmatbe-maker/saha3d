@@ -9,21 +9,18 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle, enKucukDikdortgen } from './uret.js?v=17';
-import { dxfOku, koordinatSistemi } from './plan.js?v=17';
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle, enKucukDikdortgen } from './uret.js?v=18';
+import { dxfOku, koordinatSistemi } from './plan.js?v=18';
 const index = await (await fetch('./data/index.json?v=16')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
-let adimAcik = 1;                       // 1 = saha, 2 = plan dosyası
+let adimAcik = 1;                       // 1 = saha, 2 = plan dosyası, 3 = iyileştirme
 delete D0.proje;                        // eski sürümün elle çizilen kütleleri kaldırıldı
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
-// Adım 1'de çit, bahçe duvarı ve tel çit çizilmez (kullanıcı kararı); veri kayıtta durur.
-const CIZ_SINIR = false;
-if (!CIZ_SINIR) { D.hedges = []; D.fences = []; D.walls = []; delete D.report.sayilar['Çit hattı']; }
-const CIZ_LAMBA = false;                // sokak lambaları ve direkler de çizilmez
-if (!CIZ_LAMBA) D.poles = [];
-const CIZ_BITKI = false;                // ağaçlar ve yakındaki ot öbekleri son aşamada eklenecek; veri kayıtta durur
-if (!CIZ_BITKI) { D.trees = []; delete D.report.sayilar['Ağaç']; D.report.tests = D.report.tests.filter((t) => !/^Ağaç/.test(t[0])); }
+// Çit, duvar, lamba ve ağaçlar kurulur ama yalnızca Adım 3'te (iyileştirme) gösterilir.
+const SAYI3 = { agac: D.trees.length, cit: D.hedges.length + D.fences.length + D.walls.length, direk: D.poles.length };
+delete D.report.sayilar['Çit hattı']; delete D.report.sayilar['Ağaç']; D.report.tests = D.report.tests.filter((t) => !/^Ağaç/.test(t[0]));
+const guzel = () => (D0.guzel ||= { agac: true, sinir: true, lamba: true, cephe: 'siva', cati: 'arduaz' });
 document.getElementById('bAdres').addEventListener('click', () => { history.replaceState(null, '', location.pathname + location.search); location.reload(); });
 const AVG = index.avg;
 
@@ -81,7 +78,8 @@ scene.add(hemi);
 msg('ARAZİ KURULUYOR');
 const grassTint = { value: new THREE.Vector3(1, 1, 1) };
 const clayList = [];                       // [mesh, asıl malzeme] - gri maket için
-const add = (mesh, cast = true, recv = true) => { mesh.castShadow = cast; mesh.receiveShadow = recv; scene.add(mesh); clayList.push([mesh, mesh.material]); return mesh; };
+let peyzajHedef = null; const PEYZAJ = { agac: [], sinir: [], lamba: [] };   // Adım 3'te açılan çevre nesneleri
+const add = (mesh, cast = true, recv = true) => { mesh.castShadow = cast; mesh.receiveShadow = recv; scene.add(mesh); clayList.push([mesh, mesh.material]); if (peyzajHedef) { peyzajHedef.push(mesh); mesh.visible = false; } return mesh; };
 
 // ---------------------------------------------------------------- arazi
 {
@@ -397,6 +395,7 @@ function treeVariant(seed, shape) {               // birim boyda (h = 1) ağaç:
 const SHAPES = [{ cy: 0.62, rx: 0.34, ry: 0.36, card: 0.105 }, { cy: 0.66, rx: 0.27, ry: 0.33, card: 0.095 }, { cy: 0.58, rx: 0.40, ry: 0.34, card: 0.11 }, { cy: 0.60, rx: 0.22, ry: 0.40, card: 0.088 }];
 const leafMeshes = [], lin2 = (hex) => new THREE.Color(hex).toArray();
 {
+  peyzajHedef = PEYZAJ.agac;
   const variants = SHAPES.map((s, i) => treeVariant(21 + i * 7, s)), groups = variants.map(() => []);
   D.trees.forEach((t, i) => groups[(i * 7 + Math.floor(t[2])) % variants.length].push(t));
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
@@ -414,6 +413,7 @@ const leafMeshes = [], lin2 = (hex) => new THREE.Color(hex).toArray();
     add(lm); add(tm); leafMeshes.push(lm);
   });
   // çitler, duvarlar, direkler
+  peyzajHedef = PEYZAJ.sinir;
   const hedge = new Soup(), hr = rnd(4);
   for (const p of D.hedges) { const k = 0.75 + hr() * 0.4; ribbon(hedge, p, 0.7 + hr() * 0.3, 1.1 + hr() * 0.8, 0, 1 / 0.55, [k, k * 1.05, k * 0.85]); }
   const hedgeTex = leafTexture(true);
@@ -431,6 +431,7 @@ const leafMeshes = [], lin2 = (hex) => new THREE.Color(hex).toArray();
   const fence = new Soup(); for (const p of D.fences) ribbon(fence, p, 0.0, 1.2, 0, 1 / 1.2, null, false);
   add(new THREE.Mesh(fence.geo(), new THREE.MeshStandardMaterial({ map: ft, transparent: true, opacity: 0.85, alphaTest: 0.08, side: THREE.DoubleSide, depthWrite: false, roughness: 0.6 })), false, false).userData.noClay = true;
   
+  peyzajHedef = PEYZAJ.lamba;
   if (D.poles.length) {
     const pg = new THREE.CylinderGeometry(0.07, 0.1, 8, 6); pg.translate(0, 4, 0);
     const pm = new THREE.InstancedMesh(pg, std({ color: 0x6b6f6c, roughness: 0.6, metalness: 0.3 }), D.poles.length);
@@ -464,7 +465,8 @@ const lampBulb = new THREE.MeshStandardMaterial({ color: 0xe8e4da, emissive: 0xf
     M.makeRotationY(Math.atan2(L.dir[1], L.dir[0])); M.setPosition(hx, z - 0.02, -hy); head.setMatrixAt(i, M);
     M.makeScale(9, 1, 9); M.setPosition(hx + L.dir[0] * 1.5, hAt(hx, hy) + 0.2, -(hy + L.dir[1] * 1.5)); pool.setMatrixAt(i, M);
   });
-  if (lamps.length) { add(new THREE.Mesh(arm.geo(), std({ vertexColors: true, roughness: 0.6 })), false, false); scene.add(head, pool); pool.renderOrder = 3; }
+  if (lamps.length) { add(new THREE.Mesh(arm.geo(), std({ vertexColors: true, roughness: 0.6 })), false, false); scene.add(head, pool); pool.renderOrder = 3; PEYZAJ.lamba.push(head, pool); head.visible = pool.visible = false; }
+  peyzajHedef = null;
 }
 
 // ---------------------------------------------------------------- yakın plan çim (kamerayı izler)
@@ -497,7 +499,7 @@ const tuft = (() => {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), last = new THREE.Vector2(1e9, 1e9);
   const hash = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
   return { mat, update(cam) {
-    const gy = hAt(cam.position.x, -cam.position.z); if (!CIZ_BITKI || cam.position.y - gy > 45) { mesh.count = 0; last.set(1e9, 1e9); return; }
+    const gy = hAt(cam.position.x, -cam.position.z); if (adimAcik !== 3 || !guzel().agac || cam.position.y - gy > 45) { mesh.count = 0; last.set(1e9, 1e9); return; }
     const f = new THREE.Vector3(); cam.getWorldDirection(f); const cx = cam.position.x + f.x * RAD * 0.55, cy = -(cam.position.z + f.z * RAD * 0.55);
     if (Math.hypot(cx - last.x, cy - last.y) < 3) return; last.set(cx, cy);
     const cell = 0.56, i0 = Math.floor((cx - RAD) / cell), j0 = Math.floor((cy - RAD) / cell), n = Math.ceil(2 * RAD / cell); let k = 0;
@@ -624,11 +626,15 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
     const st = [['Konum', 'bulundu'], ['Arazi', `kot farkı ${s['Arazi kot farkı']}`], ['Yollar', `${D.roads.length} yüzey · ${D.sidewalks.length} kaldırım`], ['Köprü ve üstgeçit', kopru || 'yok'],
       ['Mevcut yapılar', `${B.length} blok`], ['Çatılar', `${c.besik ?? '–'} beşik · ${c.kirma ?? '–'} kırma · ${c.tek ?? '–'} tek eğimli`], ['Düz bırakılan', `${(c.duz ?? 0) + (c.belirsiz ?? 0) + (c.kucuk ?? 0)} (${c.belirsiz ?? '–'} belirsiz)`],
       ...arsaParseller().map((p) => [`Parsel ${p.capakey}`, `${Math.round(p.area)} m²`]), ['Proje arsası', `${arsaKeys().length} parsel · ${arsaAlan()} m²`], ['Arsadaki mevcut yapı', `${B.filter(arsadaMi).length} · bej`]];
-    if (adimAcik === 2 && D0.plan) { const P = D0.plan, L = planBinalar(), B2 = L.map(projeBlok), taban = B2.reduce((t, b) => t + b.a, 0), insaat = B2.reduce((t, b, i) => t + b.a * L[i].kat, 0);
+    if (adimAcik >= 2 && D0.plan) { const P = D0.plan, L = planBinalar(), B2 = L.map(projeBlok), taban = B2.reduce((t, b) => t + b.a, 0), insaat = B2.reduce((t, b, i) => t + b.a * L[i].kat, 0);
       st.push(['Plan dosyası', P.ad], ['Plan yerleşimi', P.konum === 'elle' ? 'elle yerleştirildi' : P.konum === 'nokta' ? 'iki noktayla oturtuldu' : `${P.konum} koordinatından otomatik`], ['Plan birimi', `${BIRIM_AD[P.birim] || P.birim + ' m'} · ${P.birimKaynak === 'dosya' ? 'dosyadan' : P.birimKaynak === 'elle' ? 'elle seçildi' : 'boyuttan tahmin'}`],
         ['Plan katmanı', `${P.katmanlar.length} · ${P.katmanlar.filter((k) => k.rol === 'bina').length} bina katmanı`],
         ...B2.map((b, i) => [`Proje bloğu ${i + 1}`, `${b.en} × ${b.boy} m · ${L[i].kat} kat · ${b.disarida ? 'ARSA DIŞINA TAŞIYOR' : CATI_AD[L[i].cati]}`]),
         ['Proje taban alanı', B2.length ? `${Math.round(taban)} m² · arsanın %${Math.round(100 * taban / Math.max(1, arsaAlan()))}'i` : 'bina katmanı seçilmedi'], ['Toplam kat alanı', B2.length ? `${Math.round(insaat)} m²` : '–'], ['Taban izi', 'plan dosyasından'], ['Kat sayısı ve çatı', 'dosyada yok · sizin seçiminiz']); }
+    if (adimAcik === 3) { const G = guzel();
+      st.push(['Ağaçlar', G.agac ? `${SAYI3.agac} · resmi veri + LiDAR boyu` : 'kapalı'], ['Çit ve duvar hattı', G.sinir ? `${SAYI3.cit} · resmi veri` : 'kapalı'], ['Direk ve lamba', G.lamba ? `${SAYI3.direk} direk · lamba kolu temsilidir` : 'kapalı'],
+        ['Komşu çatı rengi', 'hava fotoğrafından tahmin'], ['Komşu cepheleri', 'nötr sıva · temsilidir'], ['Proje malzemesi', `${G.cephe === 'tugla' ? 'tuğla' : 'sıva'} · ${G.cati} · temsilidir`], ['Kayıtlı talep', (D0.talepler || []).length || 'yok']); }
+
     $('adimBaslik').textContent = `Adım ${adimAcik}`;
     $('steps').innerHTML = st.map(([x, y]) => `<li>${x}<span>${y}</span></li>`).join('');
   };
@@ -638,7 +644,7 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
   R.uyarilar = R.uyarilar.map((w) => (/^Bu adımda binalar/.test(w) ? 'Mevcut yapılar sade blok olarak gösterilir, çatı biçimi LiDAR ölçümüne uydurulur. Çit, bahçe duvarı, sokak lambası ve ağaçlar son aşamada eklenecek; yol ve kaldırım dışındaki her yer çim gösterilir.' : w));
   $('warn').innerHTML = R.uyarilar.map((w) => `<li>${w}</li>`).join('');
   $('src').textContent = `Kaynak: ${m.kaynak}. Üretim: ${m.uretim}.`;
-  window.__pinYaz = () => { const n = arsaKeys().length, pb = adimAcik === 2 ? planBinalar() : []; if (pb.length) { $('pinT').textContent = 'Proje · plandan'; $('pinS').textContent = `${pb.length} blok · ${Math.round(pb.map(projeBlok).reduce((t, b) => t + b.a, 0))} m² taban`; return; }
+  window.__pinYaz = () => { const n = arsaKeys().length, pb = adimAcik >= 2 ? planBinalar() : []; if (pb.length) { $('pinT').textContent = 'Proje · plandan'; $('pinS').textContent = `${pb.length} blok · ${Math.round(pb.map(projeBlok).reduce((t, b) => t + b.a, 0))} m² taban`; return; }
     $('pinT').textContent = n > 1 ? 'Proje arsası' : 'Hedef parsel'; $('pinS').textContent = n > 1 ? `${n} parsel · ${arsaAlan()} m²` : `${m.parsel.split('/')[0].slice(-5)} · ${s['Parsel alanı']}`; };
   window.__pinYaz();
   $('pin').hidden = false; $('pin').onclick = () => go('kus');
@@ -668,10 +674,10 @@ $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 600);
 setTimeout(() => onizle(), 3500);                          // ana sayfadaki kart için küçük görüntü
 // ---------------------------------------------------------------- Adım 2: bloklar
 let blokMesh = null, projeMesh = null;
-const kaldir = (m) => { scene.remove(m); const ci = clayList.findIndex((c) => c[0] === m); if (ci >= 0) clayList.splice(ci, 1); m.traverse((o) => o.geometry && o.geometry.dispose()); };
+const kaldir = (m) => { scene.remove(m); m.traverse((o) => { const ci = clayList.findIndex((c) => c[0] === o); if (ci >= 0) clayList.splice(ci, 1); if (o.geometry) o.geometry.dispose(); }); };
 function bloklariKur() {                                 // Adım 2'de plandan bina geldiyse arsadaki mevcut yapılar (istenmedikçe) gösterilmez
-  if (blokMesh) kaldir(blokMesh); const gizle = adimAcik === 2 && D0.plan && !D0.plan.mevcut && planBinalar().length > 0;
-  blokMesh = blokKur(D0.bloklar.filter((b) => !(gizle && arsadaMi(b))), true);
+  if (blokMesh) kaldir(blokMesh); const gizle = adimAcik >= 2 && D0.plan && !D0.plan.mevcut && planBinalar().length > 0;
+  blokMesh = blokKur(D0.bloklar.filter((b) => !(gizle && arsadaMi(b))), true, adimAcik === 3);
 }
 // ---- Adım 2: plan dosyası (DXF). Taban izleri dosyadan gelir; kat sayısı ve çatı dosyada olmadığı için elle seçilir.
 const KAT_H = 3.0, EGIM = 0.7, CATI_AD = { duz: 'düz çatı', besik: 'beşik çatı', kirma: 'kırma çatı' }, BIRIM_AD = { 0.001: 'mm', 0.01: 'cm', 0.1: 'dm', 1: 'm', 0.0254: 'inç', 0.3048: 'fit' };
@@ -703,7 +709,7 @@ function planBinalar() {                                 // sahadaki yerleriyle 
 }
 function projeBlok(pb) {                                 // taban izi + kat sayısı + çatı tipi -> blok
   const r = pb.ring, o = enKucukDikdortgen(r), zg = Math.max(...r.map((p) => hAt(p[0], p[1]))) + 0.15, h = pb.kat * KAT_H, ars = arsaParseller();
-  const b = { ring: r, zg, h, n: 'PRJ', proje: 1, a: alanR(r), en: o ? (2 * o.W).toFixed(1) : '–', boy: o ? (2 * o.L).toFixed(1) : '–', disarida: r.some((p) => !ars.some((q) => icinde(q.ring, p[0], p[1]))) };
+  const b = { ring: r, zg, h, n: 'PRJ', proje: 1, md: pb.cephe || guzel().cephe, mc: pb.catiM || guzel().cati, a: alanR(r), en: o ? (2 * o.W).toFixed(1) : '–', boy: o ? (2 * o.L).toFixed(1) : '–', disarida: r.some((p) => !ars.some((q) => icinde(q.ring, p[0], p[1]))) };
   if (pb.cati !== 'duz' && o) { const t = zg + h, c = o.c, s = EGIM, pl = (A, bx, by) => [A - bx * c[0] - by * c[1], bx, by];
     const yan = [pl(t + s * o.W, -s * o.v[0], -s * o.v[1]), pl(t + s * o.W, s * o.v[0], s * o.v[1])], uc = [pl(t + s * o.L, -s * o.u[0], -s * o.u[1]), pl(t + s * o.L, s * o.u[0], s * o.u[1])];
     b.cati = { p: pb.cati === 'kirma' ? [...yan, ...uc] : pb.yon === 'kisa' ? uc : yan }; }
@@ -725,7 +731,7 @@ function planCizgiKur() {                                // plan çizgileri araz
 }
 const pMesaj = (t, hata) => { const e = $('pMesaj'); e.textContent = t || ''; e.hidden = !t; e.classList.toggle('hata', !!hata); };
 function planPanel() {
-  const P = D0.plan; $('pYok').hidden = !!P; $('pVar').hidden = !P; if (!P) return;
+  const P = D0.plan; $('pYok').hidden = !!P; $('pVar').hidden = !P; if (!P || adimAcik === 3) return;
   const L = planBinalar(), nb = P.katmanlar.filter((k) => k.rol === 'bina').length;
   $('pAd').textContent = P.ad; $('pOzet').textContent = `${P.nseg.toLocaleString('tr')} çizgi · ${P.katmanlar.length} katman · ${P.konum === 'elle' ? 'koordinatsız, arsaya ortalandı' : P.konum === 'nokta' ? 'iki noktayla oturtuldu' : `${P.konum} koordinatlı, otomatik yerleşti`}`;
   if (![...$('pBirim').options].some((o) => +o.value === P.birim)) $('pBirim').add(new Option(BIRIM_AD[P.birim] || `${P.birim} m`, P.birim));
@@ -740,46 +746,75 @@ function planPanel() {
 }
 function planKur(kaydet) {                               // plan çizgileri + plandan gelen bloklar
   if (projeMesh) { kaldir(projeMesh); projeMesh = null; }
-  const L = adimAcik === 2 ? planBinalar() : []; if (L.length) projeMesh = blokKur(L.map(projeBlok), true);
+  const L = adimAcik >= 2 ? planBinalar() : []; if (L.length) projeMesh = blokKur(L.map(projeBlok), true, adimAcik === 3);
   bloklariKur(); planCizgiKur(); planPanel(); window.__pinYaz(); window.__panelAdim();
   if (kaydet) { kayitGuncelle(D0); setTimeout(onizle, 600); }
 }
 const onizle = () => { try { renderer.render(scene, camera); const k = document.createElement('canvas'); k.width = 480; k.height = 300;
   const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
   k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* resimsiz kalır */ } };
-function blokKur(list, catili) {
-  const so = new Soup(), U = [0, 0], col = (b) => (b.proje ? [0.98, 0.8, 0.55] : arsadaMi(b) ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]), CATI = [0.4, 0.39, 0.39], CATI_M = [0.62, 0.44, 0.27];
-  for (const b of list) {
+// ---- hava fotoğrafından çatı rengi: kırmızımsı ise kiremit, değilse arduaz (yalnızca Adım 3 dokuları için)
+const ortoRenk = (() => {
+  let px = null, N = 512;
+  try { const k = document.createElement('canvas'); k.width = k.height = N; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(orthoTex.image, 0, 0, N, N); px = g.getImageData(0, 0, N, N).data; } catch { px = null; }
+  return (x, y) => { if (!px) return null; const h = D.ortho.half, cx = Math.round(((x + h) / (2 * h)) * (N - 1)), cy = Math.round(((h - y) / (2 * h)) * (N - 1)); let r = 0, g = 0, b = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const u = cx + dx, v = cy + dy; if (u < 0 || v < 0 || u >= N || v >= N) continue; const o = (v * N + u) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; n++; }
+    return n ? [r / n, g / n, b / n] : null; };
+})();
+const catiTur = new Map();
+function catiMalzeme(b) {
+  if (b.mc) return b.mc; let m = catiTur.get(b); if (m) return m;
+  let x = 0, y = 0; for (const p of b.ring) { x += p[0] / b.ring.length; y += p[1] / b.ring.length; }
+  const c = ortoRenk(x, y); m = c && c[0] > 70 && c[0] > 1.12 * c[1] && c[0] > 1.2 * c[2] ? 'kiremit' : 'arduaz'; catiTur.set(b, m); return m;
+}
+const DOKU_OLCEK = { siva: 3, tugla: 0.85, kiremit: 2.2, arduaz: 2.2, duz: 3.2, x: 1 };
+function blokKur(list, catili, doku) {
+  const S = {}, sp = (ad) => (S[ad] ||= new Soup()), col = (b) => (b.proje ? [0.98, 0.8, 0.55] : arsadaMi(b) ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]), CATI = [0.4, 0.39, 0.39], CATI_M = [0.62, 0.44, 0.27];
+  const TUGLA = new THREE.Color('#a4735c').toArray().map((v, i) => v / AVG.tugla[i]);
+  list.forEach((b, bi) => {
     let r = b.ring, sa = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) sa += r[j][0] * r[i][1] - r[i][0] * r[j][1];
     if (sa < 0) r = r.slice().reverse();                                  // saat yönü tersine
     let zb = 1e9; for (const p of r) zb = Math.min(zb, hAt(p[0], p[1])); zb = Math.min(zb, b.zg) - 0.4; const zt = b.zg + b.h, c = col(b);
-    const P = catili && b.cati ? b.cati.p : null;
+    const P = catili && b.cati ? b.cati.p : null, sal = 0.94 + 0.1 * (((bi * 7919) % 13) / 12);       // bloktan bloğa hafif ton farkı
+    const md = doku ? (b.proje ? b.md || 'siva' : 'siva') : 'x', kd = 1 / DOKU_OLCEK[md], W = sp(md);
+    const wc = !doku ? c : md === 'tugla' ? TUGLA : b.proje ? [0.9, 0.88, 0.82] : b.n === 'ANE' ? [0.74 * sal, 0.73 * sal, 0.7 * sal] : [0.84 * sal, 0.83 * sal, 0.79 * sal];
+    const duvar = (A, B, zA, zB, ua, ub) => W.quad(P3(A[0], A[1], zb), P3(B[0], B[1], zb), P3(B[0], B[1], zB), P3(A[0], A[1], zA), [ua * kd, zb * kd], [ub * kd, zb * kd], [ub * kd, zB * kd], [ua * kd, zA * kd], wc);
+    let yol = 0;
     if (!P) {
-      for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; so.quad(P3(p[0], p[1], zb), P3(q[0], q[1], zb), P3(q[0], q[1], zt), P3(p[0], p[1], zt), U, U, U, U, c); }
-      for (const t of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) so.tri(P3(r[t[0]][0], r[t[0]][1], zt), P3(r[t[1]][0], r[t[1]][1], zt), P3(r[t[2]][0], r[t[2]][1], zt), U, U, U, b.proje ? [0.17, 0.2, 0.2] : c);
-      continue;
+      for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); duvar(p, q, zt, zt, yol, yol + L); yol += L; }
+      const T2 = sp(doku ? 'duz' : 'x'), tc = !doku ? (b.proje ? [0.17, 0.2, 0.2] : c) : b.proje ? [0.3, 0.31, 0.32] : [0.36 * sal, 0.36 * sal, 0.36 * sal], k2 = 1 / DOKU_OLCEK.duz;
+      for (const t of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) T2.tri(P3(r[t[0]][0], r[t[0]][1], zt), P3(r[t[1]][0], r[t[1]][1], zt), P3(r[t[2]][0], r[t[2]][1], zt), [r[t[0]][0] * k2, r[t[0]][1] * k2], [r[t[1]][0] * k2, r[t[1]][1] * k2], [r[t[2]][0] * k2, r[t[2]][1] * k2], tc);
+      return;
     }
     // çatı = düzlemlerin alt zarfı
     const zk = (k, x, y) => P[k][0] + P[k][1] * x + P[k][2] * y, zmin = (x, y) => { let m = 1e9; for (let k = 0; k < P.length; k++) m = Math.min(m, zk(k, x, y)); return Math.max(m, b.zg + 1.5); };
     for (let i = 0; i < r.length; i++) {                                 // duvarlar: çatı çizgisine kadar, düzlem değişim noktalarında bölünür
-      const p = r[i], q = r[(i + 1) % r.length], ts = [0, 1];
+      const p = r[i], q = r[(i + 1) % r.length], ts = [0, 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
       for (let k = 0; k < P.length; k++) for (let m = k + 1; m < P.length; m++) { const f0 = zk(k, p[0], p[1]) - zk(m, p[0], p[1]), f1 = zk(k, q[0], q[1]) - zk(m, q[0], q[1]); if (f0 * f1 < 0) ts.push(f0 / (f0 - f1)); }
       ts.sort((x, y) => x - y);
       for (let k = 1; k < ts.length; k++) { if (ts[k] - ts[k - 1] < 1e-4) continue; const A = [p[0] + (q[0] - p[0]) * ts[k - 1], p[1] + (q[1] - p[1]) * ts[k - 1]], B = [p[0] + (q[0] - p[0]) * ts[k], p[1] + (q[1] - p[1]) * ts[k]];
-        so.quad(P3(A[0], A[1], zb), P3(B[0], B[1], zb), P3(B[0], B[1], zmin(B[0], B[1])), P3(A[0], A[1], zmin(A[0], A[1])), U, U, U, U, c); }
+        duvar(A, B, zmin(A[0], A[1]), zmin(B[0], B[1]), yol + L * ts[k - 1], yol + L * ts[k]); }
+      yol += L;
     }
-    const cc = b.proje ? [0.17, 0.2, 0.2] : arsadaMi(b) ? CATI_M : CATI;
+    const mc = doku ? catiMalzeme(b) : 'x', R = sp(mc), kc = 1 / DOKU_OLCEK[mc], cc = doku ? (mc === 'kiremit' ? [0.27, 0.105, 0.06] : [0.115, 0.12, 0.13]).map((v, i) => (v / AVG[mc][i]) * sal) : b.proje ? [0.17, 0.2, 0.2] : arsadaMi(b) ? CATI_M : CATI;
     for (let k = 0; k < P.length; k++) {                                 // her düzlemin en alçak olduğu bölge: yarı düzlemlerle kırp
       let poly = r;
       for (let m = 0; m < P.length && poly.length >= 3; m++) { if (m === k) continue; const f = (pt) => zk(k, pt[0], pt[1]) - zk(m, pt[0], pt[1]), out = [];
         for (let i = 0; i < poly.length; i++) { const a = poly[i], d = poly[(i + 1) % poly.length], fa = f(a), fd = f(d); if (fa <= 0) out.push(a); if ((fa < 0 && fd > 0) || (fa > 0 && fd < 0)) { const t = fa / (fa - fd); out.push([a[0] + (d[0] - a[0]) * t, a[1] + (d[1] - a[1]) * t]); } }
         poly = out; }
       if (poly.length < 3) continue;
-      for (const t of THREE.ShapeUtils.triangulateShape(poly.map((p) => new THREE.Vector2(p[0], p[1])), [])) { const v = t.map((n) => P3(poly[n][0], poly[n][1], Math.max(zk(k, poly[n][0], poly[n][1]), b.zg + 1.5))); so.tri(v[0], v[1], v[2], U, U, U, cc); }
+      const gl = Math.hypot(P[k][1], P[k][2]), dx = gl > 1e-6 ? P[k][1] / gl : 0, dy = gl > 1e-6 ? P[k][2] / gl : 1, eg = Math.sqrt(1 + gl * gl);     // doku sıraları saçağa koşut
+      const uv = (p) => [(-dy * p[0] + dx * p[1]) * kc, (dx * p[0] + dy * p[1]) * eg * kc];
+      for (const t of THREE.ShapeUtils.triangulateShape(poly.map((p) => new THREE.Vector2(p[0], p[1])), [])) { const v = t.map((n) => P3(poly[n][0], poly[n][1], Math.max(zk(k, poly[n][0], poly[n][1]), b.zg + 1.5))); R.tri(v[0], v[1], v[2], uv(poly[t[0]]), uv(poly[t[1]]), uv(poly[t[2]]), cc); }
     }
-  }
-  const g = so.geo(); g.computeVertexNormals();
-  return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
+  });
+  const o = { vertexColors: true, metalness: 0, flatShading: true, side: THREE.DoubleSide };
+  const MAT = { x: () => std({ ...o, roughness: 0.92 }), siva: () => std({ ...o, normalMap: TX.sivaN, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.95 }), tugla: () => std({ ...o, map: TX.tugla, normalMap: TX.tuglaN }),
+    kiremit: () => std({ ...o, map: TX.kiremit, normalMap: TX.kiremitN, roughness: 0.8 }), arduaz: () => std({ ...o, map: TX.arduaz, normalMap: TX.arduazN, roughness: 0.7 }), duz: () => std({ ...o, normalMap: TX.asfaltN, roughness: 0.95 }) };
+  let ana = null;
+  for (const [ad, so] of Object.entries(S)) { if (!so.p.length) continue; const g = so.geo(); g.computeVertexNormals(); const m = new THREE.Mesh(g, MAT[ad]());
+    if (!ana) ana = add(m); else { m.castShadow = m.receiveShadow = true; clayList.push([m, m.material]); ana.add(m); } }
+  return ana || add(new THREE.Mesh(new THREE.BufferGeometry(), MAT.x()));
 }
 let arsaModu = false;
 const arsaDurum = () => { const d = $('adimDurum'); d.hidden = false; d.textContent = `Arsaya eklenecek parsellere tıklayın · ${arsaKeys().length} parsel · ${arsaAlan()} m²`; };
@@ -790,7 +825,7 @@ const arsaDurum = () => { const d = $('adimDurum'); d.hidden = false; d.textCont
       if (!D0.bloklar) await bloklarUret(D0, lg); if (!D0.meta.cati) await catilarUret(D0, lg); D0.meta.adim = 1; await kayitGuncelle(D0); }
     bloklariKur(); d.hidden = true;
   } catch (e) { d.hidden = false; d.textContent = e.message || String(e); setTimeout(() => { d.hidden = true; }, 6000); }
-  if (D0.meta.adim !== 1 && !(D0.meta.adim === 2 && D0.plan)) { D0.meta.adim = 1; kayitGuncelle(D0); }
+  if (![1, 3].includes(D0.meta.adim) && !(D0.meta.adim === 2 && D0.plan)) { D0.meta.adim = 1; kayitGuncelle(D0); }
   window.__panelAdim(); placeShadow && placeShadow();
 }
 toggle('tArsa', (on) => { arsaModu = on; if (on) planModBitir(); $('pin').style.pointerEvents = on ? 'none' : '';
@@ -831,7 +866,7 @@ function hizala([a, A, b, B]) {                          // a->A, b->B: planı d
   const zemin = (e, bina) => {
     const r = canvas.getBoundingClientRect(); v2.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(v2, camera);
     const o = ray.ray.origin, dr = ray.ray.direction; let hit = null, tMax = 1500;
-    if (bina && blokMesh && blokMesh.visible) { const h = ray.intersectObject(blokMesh, false)[0]; if (h) { tMax = h.distance; hit = [h.point.x - dr.x * 0.3, -(h.point.z - dr.z * 0.3)]; } }   // binaya tıklandıysa binanın parseli
+    if (bina && blokMesh && blokMesh.visible) { const h = ray.intersectObject(blokMesh, true)[0]; if (h) { tMax = h.distance; hit = [h.point.x - dr.x * 0.3, -(h.point.z - dr.z * 0.3)]; } }   // binaya tıklandıysa binanın parseli
     for (let t = 0; t < tMax; t += 0.25) { const x = o.x + dr.x * t, y = o.y + dr.y * t, z = o.z + dr.z * t; if (y <= hAt(x, -z)) { hit = [x, -z]; break; } }
     return hit;
   };
@@ -886,15 +921,76 @@ $('pMevcut').onchange = (e) => { D0.plan.mevcut = e.target.checked; bloklariKur(
 const binaAyar = (li) => (D0.plan.bina[+li.dataset.i] ||= { kat: 2, cati: 'duz', yon: 'uzun' });
 $('pListe').addEventListener('change', (e) => { const li = e.target.closest('li'), k = e.target.dataset.k; if (!li || !k) return; binaAyar(li)[k] = k === 'kat' ? +e.target.value : e.target.value; planKur(true); });
 $('pListe').addEventListener('click', (e) => { const li = e.target.closest('li'); if (!li || e.target.dataset.k !== 'yon') return; const s = binaAyar(li); s.yon = s.yon === 'kisa' ? 'uzun' : 'kisa'; planKur(true); });
+// ---- Adım 3: iyileştirme. Çevre ve malzemeler açılır; talepler sohbet kutusundan yazılır.
+function peyzajGoster() { const G = guzel(), ac = adimAcik === 3; for (const k of ['agac', 'sinir', 'lamba']) for (const m of PEYZAJ[k]) m.visible = ac && !!G[k]; overlay.visible = !ac; }
+function guzelPanel() { const G = guzel(); $('gAgac').checked = !!G.agac; $('gSinir').checked = !!G.sinir; $('gLamba').checked = !!G.lamba; $('gCephe').value = G.cephe; $('gCati').value = G.cati; $('sKopya').textContent = `Talepleri kopyala (${(D0.talepler || []).length})`; }
+function guzelUygula(kaydet = true) { peyzajGoster(); guzelPanel(); planKur(kaydet); }
+const geriYigin = [];
+const anlik = () => JSON.stringify({ g: guzel(), b: D0.plan ? D0.plan.bina : null });
+const sade = (s) => s.toLocaleLowerCase('tr').replace(/[çğıöşüâîû]/g, (c) => ({ ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' })[c]).replace(/\s+/g, ' ').trim();
+const SAYI = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, tek: 1 };
+const YARDIM = 'Şunları hemen uygularım: "ağaçları kapat / aç", "çitleri gizle", "lambaları aç", "cepheyi tuğla yap", "çatıyı kiremit yap", "blok 2 üç kat olsun", "bir kat ekle", "blok 1 çatı beşik", "mahyayı çevir", "saat 18", "akşam", "kış", "sokaktan göster", "gri maket", "geri al". Bunların dışındaki talepleri listeye kaydederim.';
+function komut(ham) {                                    // tanınan talep uygulanır ve yanıt döner; tanınmayan null
+  const t = sade(ham), G = guzel(), B = D0.plan ? planBinalar() : [], bm = t.match(/blok ?(\d+)/), hedef = bm ? B.filter((_, i) => i === +bm[1] - 1) : B;
+  const kapa = /kapat|gizle|kaldir|olmasin|istemiyorum|cikar|\bsil/.test(t), ayar = (b) => (D0.plan.bina[b.i] ||= { kat: 2, cati: 'duz', yon: 'uzun' }), kim = bm ? `Blok ${bm[1]}` : 'Tüm bloklar';
+  if (/^(yardim|komutlar|\?)|ne yapabilir|neler yap/.test(t)) return YARDIM;
+  if (/geri al/.test(t)) { const s = geriYigin.pop(); if (!s) return 'Geri alınacak bir değişiklik yok.'; const o = JSON.parse(s); D0.guzel = o.g; if (D0.plan && o.b) D0.plan.bina = o.b; guzelUygula(); return 'Son değişikliği geri aldım.'; }
+  if (bm && !hedef.length) return `Planda ${bm[1]} numaralı blok yok; ${B.length} blok var.`;
+  const degis = (f, yanit) => { geriYigin.push(anlik()); f(); guzelUygula(); return yanit; };
+  const blokIster = (f, yanit) => (hedef.length ? degis(() => hedef.forEach((b) => f(ayar(b))), yanit) : 'Önce Adım 2\'de plan dosyasını yükleyin; değiştirilecek blok yok.');
+  const km = t.match(/(\d+|bir|iki|uc|dort|bes|alti|tek) ?kat/);
+  if (km) { const n = +km[1] || SAYI[km[1]]; if (/ekle|artir|yukselt|daha/.test(t)) return blokIster((s) => { s.kat = Math.min(6, s.kat + n); }, `${kim}: ${n} kat eklendi (en çok 6).`);
+    if (n >= 1 && n <= 6) return blokIster((s) => { s.kat = n; }, `${kim}: ${n} kat yapıldı.`); return 'Kat sayısı 1 ile 6 arasında olabilir.'; }
+  if (/kat/.test(t) && /ekle|artir|yukselt/.test(t)) return blokIster((s) => { s.kat = Math.min(6, s.kat + 1); }, `${kim}: bir kat eklendi.`);
+  if (/kat/.test(t) && /azalt|indir|cikar|\bsil|alcalt/.test(t)) return blokIster((s) => { s.kat = Math.max(1, s.kat - 1); }, `${kim}: bir kat azaltıldı.`);
+  if (/mahya/.test(t)) return blokIster((s) => { s.yon = s.yon === 'kisa' ? 'uzun' : 'kisa'; if (s.cati === 'duz') s.cati = 'besik'; }, `${kim}: mahya yönü çevrildi.`);
+  if (/cati/.test(t)) { const tip = /besik/.test(t) ? 'besik' : /kirma/.test(t) ? 'kirma' : /\bduz/.test(t) ? 'duz' : null, mal = /kiremit/.test(t) ? 'kiremit' : /arduaz/.test(t) ? 'arduaz' : null;
+    if (tip && mal) return blokIster((s) => { s.cati = tip; if (bm) s.catiM = mal; else { delete s.catiM; G.cati = mal; } }, `${kim}: ${CATI_AD[tip]}, ${mal}.`);
+    if (tip) return blokIster((s) => { s.cati = tip; }, `${kim}: ${CATI_AD[tip]} yapıldı.`);
+    if (mal) return bm ? blokIster((s) => { s.catiM = mal; }, `${kim}: çatı ${mal} yapıldı. Düz çatılı blokta görünmez.`) : degis(() => { G.cati = mal; if (D0.plan) D0.plan.bina.forEach((s) => s && delete s.catiM); }, `Proje çatısı ${mal} yapıldı. Düz çatılı blokta görünmez; önce çatıyı beşik ya da kırma yapın.`); }
+  if (/kiremit|arduaz/.test(t)) { const mal = /kiremit/.test(t) ? 'kiremit' : 'arduaz'; return degis(() => { G.cati = mal; }, `Proje çatısı ${mal} yapıldı.`); }
+  if (/tugla|siva/.test(t)) { const mal = /tugla/.test(t) ? 'tugla' : 'siva', ad = mal === 'tugla' ? 'tuğla' : 'sıva';
+    return bm ? blokIster((s) => { s.cephe = mal; }, `${kim}: cephe ${ad} yapıldı.`) : degis(() => { G.cephe = mal; if (D0.plan) D0.plan.bina.forEach((s) => s && delete s.cephe); }, `Proje cephesi ${ad} yapıldı.`); }
+  if (/agac|bitki|yesillik/.test(t)) return degis(() => { G.agac = !kapa; }, kapa ? 'Ağaçlar kapatıldı.' : `Ağaçlar açıldı (${SAYI3.agac}).`);
+  if (/lamba|aydinlatma|direk/.test(t)) return degis(() => { G.lamba = !kapa; }, kapa ? 'Direk ve lambalar kapatıldı.' : 'Direk ve lambalar açıldı.');
+  if (/\bcit|duvar/.test(t)) return degis(() => { G.sinir = !kapa; }, kapa ? 'Çit ve bahçe duvarları kapatıldı.' : 'Çit ve bahçe duvarları açıldı.');
+  const sm = t.match(/saat ?(\d{1,2})(?:[:.](\d{2}))?/), saat = sm ? +sm[1] + (sm[2] ? +sm[2] / 60 : 0) : /gece/.test(t) ? 22 : /aksam|gun batimi/.test(t) ? 19.5 : /ogle/.test(t) ? 13 : /sabah/.test(t) ? 8 : null;
+  if (saat != null) { const h = Math.max(5, Math.min(22.5, saat)); $('hour').value = h; $('hour').dispatchEvent(new Event('input')); return `Saat ${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')} yapıldı.`; }
+  const mv = /\bkis\b/.test(t) ? 'kis' : /sonbahar|guz\b/.test(t) ? 'sonbahar' : /ilkbahar|bahar/.test(t) ? 'ilkbahar' : /\byaz\b/.test(t) ? 'yaz' : null;
+  if (mv) { $('season').value = mv; $('season').dispatchEvent(new Event('change')); return `Mevsim ${$('season').selectedOptions[0].textContent.toLocaleLowerCase('tr')} yapıldı.`; }
+  const gr = /sokak/.test(t) ? 'sokak' : /kusbakisi|kus bakisi/.test(t) ? 'kus' : /mahalle/.test(t) ? 'mahalle' : /ustten|tepeden/.test(t) ? 'plan' : /parselden/.test(t) ? 'parsel' : null;
+  if (gr) { go(gr); return 'Görünüm değiştirildi.'; }
+  if (/gri maket|maket/.test(t)) { $('tKil').click(); return 'Gri maket görünümü değiştirildi.'; }
+  return null;
+}
+function sohbetYaz() { const L = D0.sohbet || [], e = $('sLog'); e.innerHTML = (L.length ? L : [{ k: 'site', m: 'İyileştirme talebinizi yazın. Tanıdıklarımı hemen uygularım, tanımadıklarımı listeye kaydederim. Örnekler için "yardım" yazın.' }]).map((x) => `<p class="${x.k}">${x.m.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`).join(''); e.scrollTop = e.scrollHeight; }
+function sohbetGonder(metin) {
+  metin = metin.trim().slice(0, 500); if (!metin) return; const L = (D0.sohbet ||= []); L.push({ k: 'siz', m: metin });
+  let y; try { y = komut(metin); } catch (e) { console.error(e); y = `Uygularken hata oldu: ${e.message}`; }
+  if (y == null) { const T2 = (D0.talepler ||= []); T2.push({ m: metin, z: new Date().toISOString().slice(0, 16).replace('T', ' ') }); y = `Bunu sitenin içinden uygulayamıyorum; ${T2.length}. talep olarak kaydettim. "Talepleri kopyala" ile listeyi alıp iletebilirsiniz.`; }
+  L.push({ k: 'site', m: y }); if (L.length > 80) L.splice(0, L.length - 80);
+  sohbetYaz(); guzelPanel(); window.__panelAdim(); kayitGuncelle(D0);
+}
+$('sForm').addEventListener('submit', (e) => { e.preventDefault(); const g = $('sGiris'); sohbetGonder(g.value); g.value = ''; });
+$('sKopya').onclick = async () => { const T2 = D0.talepler || []; if (!T2.length) { sohbetGonderSite('Kayıtlı talep yok.'); return; }
+  const yazi = `Saha 3D iyileştirme talepleri\n${T2.map((x, i) => `${i + 1}. ${x.m} (${x.z})`).join('\n')}`;
+  try { await navigator.clipboard.writeText(yazi); sohbetGonderSite(`${T2.length} talep panoya kopyalandı.`); } catch { sohbetGonderSite(`Pano kullanılamadı. Talepler: ${T2.map((x, i) => `${i + 1}. ${x.m}`).join(' · ')}`); } };
+$('sTemizle').onclick = () => { D0.talepler = []; sohbetGonderSite('Talep listesi boşaltıldı.'); };
+function sohbetGonderSite(m) { (D0.sohbet ||= []).push({ k: 'site', m }); sohbetYaz(); guzelPanel(); window.__panelAdim(); kayitGuncelle(D0); }
+for (const [id, k] of [['gAgac', 'agac'], ['gSinir', 'sinir'], ['gLamba', 'lamba']]) $(id).onchange = (e) => { geriYigin.push(anlik()); guzel()[k] = e.target.checked; guzelUygula(); };
+$('gCephe').onchange = (e) => { geriYigin.push(anlik()); guzel().cephe = e.target.value; if (D0.plan) D0.plan.bina.forEach((s) => s && delete s.cephe); guzelUygula(); };
+$('gCati').onchange = (e) => { geriYigin.push(anlik()); guzel().cati = e.target.value; if (D0.plan) D0.plan.bina.forEach((s) => s && delete s.catiM); guzelUygula(); };
 // ---- adım geçişi
 function adimSec(n) {
   adimAcik = n; planModBitir();
-  [1, 2].forEach((k) => $('adim' + k).setAttribute('aria-pressed', n === k));
-  $('subtitle').textContent = `ADIM ${n}`; $('proje').hidden = !(n === 2 || (!D0.plan && innerWidth >= 860));   // plan yokken Adım 1'in yanında dosya istenir
-  planKur();
-  if (D0.meta.adim !== n && (n === 1 || D0.plan)) { D0.meta.adim = n; kayitGuncelle(D0); }
+  [1, 2, 3].forEach((k) => $('adim' + k).setAttribute('aria-pressed', n === k));
+  $('subtitle').textContent = `ADIM ${n}`; $('proje').hidden = !(n >= 2 || (!D0.plan && innerWidth >= 860));   // plan yokken Adım 1'in yanında dosya istenir
+  $('pBaslik').textContent = n === 3 ? 'Adım 3 · İyileştirme' : 'Adım 2 · Plan dosyası'; $('pIki').hidden = n === 3; $('pUc').hidden = n !== 3;
+  peyzajGoster(); planKur();
+  if (n === 3) { guzelPanel(); sohbetYaz(); }
+  if (D0.meta.adim !== n && (n !== 2 || D0.plan)) { D0.meta.adim = n; kayitGuncelle(D0); }
   placeShadow && placeShadow(); setTimeout(onizle, 600);
 }
-[1, 2].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
-adimSec(D0.meta.adim === 2 && D0.plan ? 2 : 1);
+[1, 2, 3].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
+adimSec(D0.meta.adim === 3 ? 3 : D0.meta.adim === 2 && D0.plan ? 2 : 1);
 window.__ready = true; window.__dbg = { D, D0, scene, sun, renderer, camera, controls, idle: () => !fly };
