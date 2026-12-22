@@ -130,3 +130,20 @@ dt{color:#6a766f}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #pListe select,#pListe button{font-size:11.5px;padding:6px 7px;border-radius:4px;background:#e8e9df;border:0}
 #pListe button:disabled{opacity:.4}
 #proje .onay{display:flex;gap:7px;align-items:center;font-size:12px;margin-top:12px;border-top:1px solid #deded6;padding-top:12px}
+#proje h3{margin:16px 0 6px;font:600 11px/1 inherit;letter-spacing:.08em;text-transform:uppercase;color:#5d6a63}
+#proje .not{font-size:11.5px;line-height:1.45;color:#6a766f;margin:8px 0 0}
+#proje .mesaj{font-size:12px;line-height:1.45;margin:12px 0 0;padding:9px 11px;border-radius:5px;background:#e8e9df;color:#26342d}
+#proje .mesaj.hata{background:#f6ddd3;color:#8a2c12}
+#proje .mesaj[hidden]{display:none}
+#proje .satir.ikincil button{background:#e8e9df;color:#1d2a24}
+#proje .satir.ikincil button[aria-pressed=true]{background:var(--dark);color:#fff}
+#pKaldir{flex:0 0 auto!important;background:#e8e9df!important;color:#1d2a24!important}
+#proje .alan{display:flex;gap:8px;margin-bottom:8px}
+#proje .alan label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#5d6a63}
+#proje .alan select,#proje .alan input{font-size:13px;padding:7px 8px;border-radius:4px;border:1px solid #cfd0c6;background:#fff;width:100%;box-sizing:border-box}
+#pKatman{list-style:none;margin:0;padding:0;max-height:190px;overflow:auto;border:1px solid #deded6;border-radius:5px}
+#pKatman li{display:flex;align-items:center;gap:6px;padding:5px 7px;border-top:1px solid #ecece5;font-size:12px}
+#pKatman li:first-child{border-top:0}
+#pKatman span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pKatman small{color:#7a857e;font-size:11px}
+#pKatman select{font-size:11.5px;padding:4px 5px;border-radius:4px;background:#e8e9df;border:0}
