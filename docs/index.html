@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saha Modeli · Adım 1</title>
 <meta name="claude:search" content="Adres yazılınca çevresini resmi harita verisinden üreten 3B saha modeli. Arazi, yollar, ağaçlar ve gökyüzü döndürülüp yakınlaştırılarak incelenir; saat ve mevsim değiştirilir, parseller ve gri maket açılıp kapatılır. Koyu yeşil ve krem panelli bir 3B görüntüleyici; site model, saha maketi, çevre modeli olarak da bilinir.">
-<link rel="stylesheet" href="./style.css?v=14">
+<link rel="stylesheet" href="./style.css?v=15">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
@@ -20,6 +20,8 @@
 
 <nav class="panel" aria-label="Görünümler">
   <button id="bAdres">Ana sayfa</button>
+  <i></i>
+  <span class="adim" role="group" aria-label="Adım"><button id="adim1" aria-pressed="true">Adım 1</button><button id="adim2" aria-pressed="false">Adım 2</button></span>
   <i></i>
   <button id="tArsa" aria-pressed="false">Arsa seç</button>
   <i></i>
@@ -59,17 +61,26 @@
   <output id="time">14:00</output>
 </div>
 
+<aside id="proje" class="panel" hidden>
+  <h2>Adım 2 · Proje</h2>
+  <p class="adres">Temsili kütle: plana dayanmaz. Taban izini arsanın üstüne çizin, kat ve çatıyı seçin; gerçek plan geldiğinde bu kütle onunla değiştirilir.</p>
+  <div class="satir"><button id="pDik">+ Dikdörtgen</button><button id="pSerbest">+ Serbest biçim</button></div>
+  <p id="pBos" class="bos">Henüz blok çizilmedi.</p>
+  <ul id="pListe"></ul>
+  <label class="onay"><input type="checkbox" id="pMevcut"> Arsadaki mevcut yapıları göster</label>
+</aside>
+
 <button id="pin" class="pin" hidden><em>P</em><div><span id="pinT">Hedef parsel</span><small id="pinS"></small></div></button>
 <div id="adimDurum" role="status" hidden></div>
 <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır</div>
 
-<script type="module" src="./app.js?v=14"></script>
+<script type="module" src="./app.js?v=15"></script>
 
 <div id="baslangic">
   <main id="ana" hidden>
     <header>
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 27V12l8-5v20M12 27V9l9-5v23M21 27V12l7 3v12M2 27h28M8 15v2M8 20v2M16 12v2M16 17v2M16 22v2M25 18v2M25 23v1"/></svg>
-      <div><h1>Saha 3D</h1><p>Adresten 3B saha modeli. Adım 1: arazi, yollar, köprüler, çatılı mevcut yapılar ve proje arsası.</p></div>
+      <div><h1>Saha 3D</h1><p>Adresten 3B saha modeli. Adım 1: arazi, yollar, köprüler, çatılı mevcut yapılar ve proje arsası. Adım 2: temsili proje kütlesi.</p></div>
       <button type="button" id="yeniBtn">+ Yeni model</button>
     </header>
     <h2 id="kayitBaslik" hidden>Kayıtlı modeller</h2>

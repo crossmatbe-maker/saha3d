@@ -393,7 +393,7 @@ async function cokluKot(service, pts, tick) {            // çok noktanın kotu:
   const pk = []; for (let k = 0; k < pts.length; k += 250) pk.push(pts.slice(k, k + 250).map((p) => [r2(p[0]), r2(p[1])])); let b = 0;
   return (await pool(pk, async (q) => { const z = await identifyCok(service, q); if (tick) tick(++b / pk.length); return z; }, 5)).flat().map((v) => (v != null && v > -100 ? v : null));
 }
-function enKucukDikdortgen(ring) {                       // en küçük alanlı çevreleyen dikdörtgen
+export function enKucukDikdortgen(ring) {                       // en küçük alanlı çevreleyen dikdörtgen
   let best = null;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const dx = ring[i][0] - ring[j][0], dy = ring[i][1] - ring[j][1], l = Math.hypot(dx, dy); if (l < 0.5) continue;
@@ -500,7 +500,7 @@ export function sahaHazir() {
         ac.type = 'button'; ac.className = 'kart';
         const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
         const b = document.createElement('b'); b.textContent = x.m.adres;
-        const s = document.createElement('small'); s.textContent = ['Adım 1', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        const s = document.createElement('small'); s.textContent = [x.m.adim === 2 ? 'Adım 2' : 'Adım 1', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
         ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
         x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
         x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });
