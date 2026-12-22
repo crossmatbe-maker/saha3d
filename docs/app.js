@@ -9,8 +9,8 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=13';
-const index = await (await fetch('./data/index.json?v=13')).json();
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=14';
+const index = await (await fetch('./data/index.json?v=14')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
@@ -57,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=13`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=13`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=14`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=14`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');

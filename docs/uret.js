@@ -73,7 +73,7 @@ export async function uret(adresMetni, log, R = 400) {
   const q = (t) => t.replace(/'/g, "''");
   // 1.1 Konum ---------------------------------------------------------------
   const a = adresCoz(adresMetni);
-  const yer = a.cp ? `CODE_POSTAL='${a.cp}'` : `(UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}'))`;
+  const yer = `(${a.cp ? `CODE_POSTAL='${a.cp}' OR ` : ''}UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}') OR UPPER(ZONE_ADRES)=UPPER('${q(a.commune)}'))`;   // posta kodu veya belediye: alt bölgenin kodu farklı olabilir (Herstal 4040, Vottem 4041)
   const U = `${A}/DONNEES_BASE/ICAR_ADR_PT/MapServer/1`;
   const where = `(UPPER(RUE_NM)=UPPER('${q(a.rue)}') OR UPPER(RUE_NM_ALT)=UPPER('${q(a.rue)}')) AND ${yer} AND ADR_NUMERO='${q(a.numero)}'`;
   log('Adres resmi kayıtta aranıyor…', 0.02);
@@ -84,8 +84,9 @@ export async function uret(adresMetni, log, R = 400) {
     throw new Error(ad.length ? `Adres resmi kayıtta bulunamadı. Bu yerde bu kapı numarası olan sokaklar: ${ad.slice(0, 60).join('; ')}`
       : 'Adres resmi kayıtta bulunamadı (şimdilik yalnızca Valonya). Posta kodunu ve belediye adını kontrol edin.');
   }
+  if (a.cp) fs.sort((p, r) => (r.attributes.CODE_POSTAL === a.cp) - (p.attributes.CODE_POSTAL === a.cp));      // yazılan posta kodu varsa o öne
   const at = fs[0].attributes, E0 = fs[0].geometry.x, N0 = fs[0].geometry.y;
-  const ll = (await query(U, { where, z: false, sr: 4326, fields: 'OBJECTID' }))[0].geometry;
+  const ll = (await query(U, { where: `OBJECTID=${at.OBJECTID}`, z: false, sr: 4326, fields: 'OBJECTID' }))[0].geometry;
   const adres = `${at.RUE_NM} ${at.ADR_NUMERO}, ${at.CODE_POSTAL} ${at.ZONE_ADRES || at.COM_NM}`;
   log(`1.1 Konum bulundu: ${adres}`, 0.05);
   const bb = [E0 - R, N0 - R, E0 + R, N0 + R];
@@ -334,8 +335,9 @@ export async function bloklarUret(D, log) {
   const R = D.meta.radius || 400;
   if (!D.meta.origin) {                                  // eski kayıtlarda köken yok: adres yeniden sorgulanır
     const a = adresCoz(D.meta.yazilan || D.meta.adres.replace(/\s*\(.*\)$/, '')), q = (t) => t.replace(/'/g, "''");
-    const yer = a.cp ? `CODE_POSTAL='${a.cp}'` : `(UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}'))`;
-    const fs = await query(`${A}/DONNEES_BASE/ICAR_ADR_PT/MapServer/1`, { where: `(UPPER(RUE_NM)=UPPER('${q(a.rue)}') OR UPPER(RUE_NM_ALT)=UPPER('${q(a.rue)}')) AND ${yer} AND ADR_NUMERO='${q(a.numero)}'`, z: false, fields: 'OBJECTID' });
+    const yer = `(${a.cp ? `CODE_POSTAL='${a.cp}' OR ` : ''}UPPER(COM_NM)=UPPER('${q(a.commune)}') OR UPPER(COM_NM_ALT)=UPPER('${q(a.commune)}') OR UPPER(ZONE_ADRES)=UPPER('${q(a.commune)}'))`;   // posta kodu veya belediye: alt bölgenin kodu farklı olabilir (Herstal 4040, Vottem 4041)
+    const fs = await query(`${A}/DONNEES_BASE/ICAR_ADR_PT/MapServer/1`, { where: `(UPPER(RUE_NM)=UPPER('${q(a.rue)}') OR UPPER(RUE_NM_ALT)=UPPER('${q(a.rue)}')) AND ${yer} AND ADR_NUMERO='${q(a.numero)}'`, z: false, fields: 'OBJECTID,CODE_POSTAL' });
+    if (a.cp) fs.sort((p, r) => (r.attributes.CODE_POSTAL === a.cp) - (p.attributes.CODE_POSTAL === a.cp));
     if (!fs.length) throw new Error('Adres yeniden bulunamadı; modeli "Yeniden çek" ile yenileyin.');
     D.meta.origin = [fs[0].geometry.x, fs[0].geometry.y];
   }
