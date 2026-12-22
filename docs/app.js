@@ -9,8 +9,8 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=11';
-const index = await (await fetch('./data/index.json?v=11')).json();
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=12';
+const index = await (await fetch('./data/index.json?v=12')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
@@ -57,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=11`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=11`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=12`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=12`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');
@@ -513,12 +513,26 @@ const target = D.parcels.find((p) => p.capakey === D.meta.parsel);
 const cen = (() => { let x = 0, y = 0; for (const p of target.ring) { x += p[0]; y += p[1]; } return [x / target.ring.length, y / target.ring.length]; })();
 const overlay = new THREE.Group(); scene.add(overlay);
 const cadastre = new THREE.Group(); cadastre.visible = false; scene.add(cadastre);
-{
-  const fill = new Soup(); drape(fill, { ring: target.ring }, 0.22, 1);
+const icinde = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; } return c; };
+const arsaKeys = () => (D0.meta.arsa && D0.meta.arsa.length ? D0.meta.arsa : [D0.meta.parsel]);
+const arsaParseller = () => { const k = arsaKeys(); return D.parcels.filter((p) => k.includes(p.capakey)); };
+const arsaAlan = () => Math.round(arsaParseller().reduce((s, p) => s + p.area, 0));
+const arsadaMi = (b) => { const r = b.ring; let x = 0, y = 0; for (const p of r) { x += p[0]; y += p[1]; } x /= r.length; y /= r.length; return arsaParseller().some((p) => icinde(p.ring, x, y)); };
+function arsaCiz() {                                     // proje arsası: seçili parsellerin dolgusu ve ortak dış sınırı
+  for (const m of overlay.children.slice()) { overlay.remove(m); m.geometry.dispose(); }
+  const sec = arsaParseller(), fill = new Soup(); for (const p of sec) drape(fill, { ring: p.ring }, 0.22, 1);
   overlay.add(new THREE.Mesh(fill.geo(), new THREE.MeshBasicMaterial({ color: 0xd9793f, transparent: true, opacity: 0.22, depthWrite: false })));
-  const edge = new Soup(); ribbon(edge, [...target.ring, target.ring[0]], 0.28, 0.0, 0.3, 1, null, true);
+  let rings = sec.map((p) => p.ring);
+  if (sec.length > 1) try { const gf = new jsts.geom.GeometryFactory(), C = (x, y) => new jsts.geom.Coordinate(x, y);
+    const u = gf.createGeometryCollection(sec.map((p) => gf.createPolygon(gf.createLinearRing([...p.ring, p.ring[0]].map((q) => C(q[0], q[1]))), []).buffer(0.05))).union(); rings = [];
+    for (let n = 0; n < u.getNumGeometries(); n++) { const g = u.getGeometryN(n); if (g.getExteriorRing) rings.push(g.getExteriorRing().getCoordinates().slice(0, -1).map((c) => [c.x, c.y])); }
+  } catch (e) { console.warn('arsa birleşimi', e && e.message); }
+  const edge = new Soup(); for (const r of rings) ribbon(edge, [...r, r[0]], 0.28, 0.0, 0.3, 1, null, true);
   overlay.add(new THREE.Mesh(edge.geo(), new THREE.MeshBasicMaterial({ color: 0xf2a560 })));
   overlay.add(new THREE.Mesh(edge.geo(), new THREE.MeshBasicMaterial({ color: 0xf2a560, depthTest: false, transparent: true, opacity: 0.22 })));
+}
+arsaCiz();
+{
   const pts = [];
   for (const p of D.parcels) for (let i = 0; i < p.ring.length; i++) { const a = p.ring[i], b = p.ring[(i + 1) % p.ring.length]; pts.push(a[0], hAt(a[0], a[1]) + 0.35, -a[1], b[0], hAt(b[0], b[1]) + 0.35, -b[1]); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -575,6 +589,7 @@ const VIEWS = {
   kus: [V(cen[0] + out[0] * 62 + out[1] * 30, cen[1] + out[1] * 62 - out[0] * 30, gz + 58), V(cen[0], cen[1], gz + 2)],
   mahalle: [V(cen[0] + out[0] * 360, cen[1] + out[1] * 360, gz + 120), V(cen[0], cen[1], gz + 10)],
   plan: [V(cen[0], cen[1] - 2, gz + 330), V(cen[0], cen[1], gz)],
+  arsa: [V(cen[0], cen[1] - 1, gz + 130), V(cen[0], cen[1], gz)],
 };
 let fly = null;
 function go(name, instant) {
@@ -605,8 +620,9 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
     if (n === 2 && D0.bloklar) { const B = D0.bloklar, c = D0.meta.cati || {};
       st = [['2.1 Mevcut yapılar', `${B.length} blok`], ['2.2 Yükseklik', `${B.length - B.filter((b) => b.lidar).length} saçak kotu · ${B.filter((b) => b.lidar).length} LiDAR`],
         ['2.3 Beşik çatı', c.besik ?? '–'], ['2.4 Kırma çatı', c.kirma ?? '–'], ['2.5 Tek eğimli çatı', c.tek ?? '–'], ['2.6 Düz çatı', c.duz ?? '–'],
-        ['2.7 Biçimi çıkarılamayan', `${c.belirsiz ?? '–'} · düz bırakıldı`], ['2.8 30 m² altı yapı', `${c.kucuk ?? '–'} · düz`], ['2.9 Hedef parseldeki yapı', `${B.filter((b) => b.mevcut).length} · bej`]]; }
-    $('adimBaslik').textContent = n === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha';
+        ['2.7 Biçimi çıkarılamayan', `${c.belirsiz ?? '–'} · düz bırakıldı`], ['2.8 30 m² altı yapı', `${c.kucuk ?? '–'} · düz`], ['2.9 Arsadaki mevcut yapı', `${B.filter(arsadaMi).length} · bej`]]; }
+    if (n === 3) st = [...arsaParseller().map((p, i) => [`3.${i + 1} ${p.capakey}`, `${Math.round(p.area)} m²`]), ['Proje arsası', `${arsaKeys().length} parsel · ${arsaAlan()} m²`]];
+    $('adimBaslik').textContent = n === 3 ? 'Adım 3 · Arsa' : n === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha';
     $('steps').innerHTML = st.map(([x, y]) => `<li>${x}<span>${y}</span></li>`).join('');
   };
   window.__panelAdim(1);
@@ -614,7 +630,8 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
   $('nums').innerHTML = Object.entries(s).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('warn').innerHTML = R.uyarilar.map((w) => `<li>${w}</li>`).join('');
   $('src').textContent = `Kaynak: ${m.kaynak}. Üretim: ${m.uretim}.`;
-  $('pinT').textContent = 'Hedef parsel'; $('pinS').textContent = `${m.parsel.split('/')[0].slice(-5)} · ${s['Parsel alanı']}`;
+  window.__pinYaz = () => { const n = arsaKeys().length; $('pinT').textContent = n > 1 ? 'Proje arsası' : 'Hedef parsel'; $('pinS').textContent = n > 1 ? `${n} parsel · ${arsaAlan()} m²` : `${m.parsel.split('/')[0].slice(-5)} · ${s['Parsel alanı']}`; };
+  window.__pinYaz();
   $('pin').hidden = false; $('pin').onclick = () => go('kus');
   if (innerWidth < 860) { $('report').hidden = true; $('tPanel').setAttribute('aria-pressed', 'false'); }
 }
@@ -646,7 +663,7 @@ const onizle = () => { try { renderer.render(scene, camera); const k = document.
   const w = canvas.width, h = canvas.height, sw = Math.min(w, h * 1.6), sh = sw / 1.6;
   k.getContext('2d').drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 480, 300); onizlemeKaydet(k.toDataURL('image/jpeg', 0.8)); } catch { /* resimsiz kalır */ } };
 function blokKur(list, catili) {
-  const so = new Soup(), U = [0, 0], col = (b) => (b.mevcut ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]), CATI = [0.4, 0.39, 0.39], CATI_M = [0.62, 0.44, 0.27];
+  const so = new Soup(), U = [0, 0], col = (b) => (arsadaMi(b) ? [0.93, 0.74, 0.5] : b.n === 'ANE' ? [0.8, 0.79, 0.76] : [0.93, 0.92, 0.89]), CATI = [0.4, 0.39, 0.39], CATI_M = [0.62, 0.44, 0.27];
   for (const b of list) {
     let r = b.ring, sa = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) sa += r[j][0] * r[i][1] - r[i][0] * r[j][1];
     if (sa < 0) r = r.slice().reverse();                                  // saat yönü tersine
@@ -666,7 +683,7 @@ function blokKur(list, catili) {
       for (let k = 1; k < ts.length; k++) { if (ts[k] - ts[k - 1] < 1e-4) continue; const A = [p[0] + (q[0] - p[0]) * ts[k - 1], p[1] + (q[1] - p[1]) * ts[k - 1]], B = [p[0] + (q[0] - p[0]) * ts[k], p[1] + (q[1] - p[1]) * ts[k]];
         so.quad(P3(A[0], A[1], zb), P3(B[0], B[1], zb), P3(B[0], B[1], zmin(B[0], B[1])), P3(A[0], A[1], zmin(A[0], A[1])), U, U, U, U, c); }
     }
-    const cc = b.mevcut ? CATI_M : CATI;
+    const cc = arsadaMi(b) ? CATI_M : CATI;
     for (let k = 0; k < P.length; k++) {                                 // her düzlemin en alçak olduğu bölge: yarı düzlemlerle kırp
       let poly = r;
       for (let m = 0; m < P.length && poly.length >= 3; m++) { if (m === k) continue; const f = (pt) => zk(k, pt[0], pt[1]) - zk(m, pt[0], pt[1]), out = [];
@@ -679,10 +696,12 @@ function blokKur(list, catili) {
   const g = so.geo(); g.computeVertexNormals();
   return add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true, side: THREE.DoubleSide })));
 }
-const ADIM_AD = ['', 'ADIM 1 · SAHA MODELİ', 'ADIM 2 · BLOKLAR'];
-async function adimSec(n) {                              // Adım 2 = bloklar + çatılar (tek adım)
-  const bs = [1, 2].map((k) => $('adim' + k)), d = $('adimDurum'), kilit = (v) => bs.forEach((x) => { x.disabled = v; });
-  if (n === 2 && !blokMesh) {
+const ADIM_AD = ['', 'ADIM 1 · SAHA MODELİ', 'ADIM 2 · BLOKLAR', 'ADIM 3 · ARSA'];
+let adimAcik = 1;
+const arsaDurum = () => { const d = $('adimDurum'); d.hidden = false; d.textContent = `Arsaya eklenecek parsellere tıklayın · ${arsaKeys().length} parsel · ${arsaAlan()} m²`; };
+async function adimSec(n) {                              // Adım 2 = bloklar + çatılar; Adım 3 = proje arsası (bloklar görünür kalır)
+  const bs = [1, 2, 3].map((k) => $('adim' + k)), d = $('adimDurum'), kilit = (v) => bs.forEach((x) => { x.disabled = v; });
+  if (n >= 2 && !blokMesh) {
     kilit(true); d.hidden = false;
     try {
       const lg = (t) => { if (t) d.textContent = t; };
@@ -691,14 +710,36 @@ async function adimSec(n) {                              // Adım 2 = bloklar + 
       d.textContent = 'Bloklar kuruluyor…'; await new Promise((r) => setTimeout(r, 30));
       blokMesh = blokKur(D0.bloklar, true);
     } catch (e) { d.textContent = e.message || String(e); kilit(false); setTimeout(() => { d.hidden = true; }, 6000); return; }
-    kilit(false); d.hidden = true;
+    kilit(false);
   }
-  if (blokMesh) blokMesh.visible = n === 2;
+  adimAcik = n; d.hidden = true;
+  if (blokMesh) blokMesh.visible = n >= 2;
   bs.forEach((x, i) => x.setAttribute('aria-pressed', n === i + 1));
   $('subtitle').textContent = ADIM_AD[n]; window.__panelAdim(n);
+  if (n === 3) { cadastre.visible = true; $('tKadastro').setAttribute('aria-pressed', 'true'); arsaDurum(); go('arsa'); }
+  $('pin').style.pointerEvents = n === 3 ? 'none' : '';   // etiket parsel tıklamasını engellemesin
   if (D0.meta.adim !== n) { D0.meta.adim = n; kayitGuncelle(D0); }
   placeShadow && placeShadow(); setTimeout(onizle, 600);
 }
-[1, 2].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
-if (D0.meta.adim >= 2 && D0.bloklar) adimSec(2);
+[1, 2, 3].forEach((k) => $('adim' + k).addEventListener('click', () => adimSec(k)));
+// Adım 3: parsele tıklayınca arsaya eklenir / çıkarılır (adres parseli hep arsadadır)
+{
+  let bas = null; const ray = new THREE.Raycaster(), v2 = new THREE.Vector2();
+  canvas.addEventListener('pointerdown', (e) => { bas = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (adimAcik !== 3 || !bas || Math.hypot(e.clientX - bas[0], e.clientY - bas[1]) > 5 || e.button !== 0) return;
+    const r = canvas.getBoundingClientRect(); v2.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(v2, camera);
+    const o = ray.ray.origin, dr = ray.ray.direction; let hit = null, tMax = 1500;
+    if (blokMesh && blokMesh.visible) { const h = ray.intersectObject(blokMesh, false)[0]; if (h) { tMax = h.distance; hit = [h.point.x - dr.x * 0.3, -(h.point.z - dr.z * 0.3)]; } }   // binaya tıklandıysa binanın parseli
+    for (let t = 0; t < tMax; t += 0.5) { const x = o.x + dr.x * t, y = o.y + dr.y * t, z = o.z + dr.z * t; if (y <= hAt(x, -z)) { hit = [x, -z]; break; } }
+    if (!hit) return;
+    const p = D.parcels.find((q) => icinde(q.ring, hit[0], hit[1])); if (!p || p.capakey === D0.meta.parsel) { arsaDurum(); return; }
+    const k = arsaKeys().slice(), i = k.indexOf(p.capakey); if (i >= 0) k.splice(i, 1); else k.push(p.capakey);
+    D0.meta.arsa = k; D0.meta.arsaAlan = arsaAlan(); kayitGuncelle(D0);
+    arsaCiz(); window.__pinYaz(); window.__panelAdim(3); arsaDurum();
+    if (blokMesh) { const gor = blokMesh.visible; scene.remove(blokMesh); const ci = clayList.findIndex((c) => c[0] === blokMesh); if (ci >= 0) clayList.splice(ci, 1); blokMesh.geometry.dispose(); blokMesh = blokKur(D0.bloklar, true); blokMesh.visible = gor; }
+    setTimeout(onizle, 600);
+  });
+}
+if (D0.meta.adim >= 2 && D0.bloklar) adimSec(D0.meta.adim >= 3 ? 3 : 2);
 window.__ready = true; window.__dbg = { D, D0, scene, sun, renderer, camera, controls, idle: () => !fly };

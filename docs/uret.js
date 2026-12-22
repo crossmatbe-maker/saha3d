@@ -309,7 +309,7 @@ async function kayitlar() {
     const d = await db(), t = d.transaction(['sahne', 'onizleme']);
     const [ks, vs, pk, pv] = await Promise.all([istek(t.objectStore('sahne').getAllKeys()), istek(t.objectStore('sahne').getAll()), istek(t.objectStore('onizleme').getAllKeys()), istek(t.objectStore('onizleme').getAll())]);
     const res = new Map((pk || []).map((k, i) => [k, pv[i]]));
-    return (ks || []).map((k, i) => ({ k, m: vs[i].meta, alan: vs[i].report && vs[i].report.sayilar['Parsel alanı'], resim: res.get(k) || null }))
+    return (ks || []).map((k, i) => ({ k, m: vs[i].meta, alan: vs[i].meta.arsa && vs[i].meta.arsa.length > 1 ? `${vs[i].meta.arsaAlan} m² (${vs[i].meta.arsa.length} parsel)` : vs[i].report && vs[i].report.sayilar['Parsel alanı'], resim: res.get(k) || null }))
       .sort((a, b) => (b.m.kayit || b.m.uretim || '').localeCompare(a.m.kayit || a.m.uretim || ''));
   } catch { return []; }
 }
@@ -477,7 +477,7 @@ export function sahaHazir() {
         ac.type = 'button'; ac.className = 'kart';
         const im = document.createElement(x.resim ? 'img' : 'span'); im.className = 'resim'; if (x.resim) { im.src = x.resim; im.alt = ''; }
         const b = document.createElement('b'); b.textContent = x.m.adres;
-        const s = document.createElement('small'); s.textContent = [x.m.adim >= 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
+        const s = document.createElement('small'); s.textContent = [x.m.adim >= 3 ? 'Adım 3 · Arsa' : x.m.adim >= 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha', x.alan && `Parsel ${x.alan}`, (x.m.kayit || x.m.uretim || '').slice(0, 10).split('-').reverse().join('.')].filter(Boolean).join(' · ');
         ac.append(im, b, s); ac.addEventListener('click', () => calistir(x.m.yazilan || x.k));
         x2.type = 'button'; x2.className = 'sil'; x2.textContent = 'Sil'; x2.setAttribute('aria-label', `${x.m.adres} modelini sil`);
         x2.addEventListener('click', async () => { if (confirm(`"${x.m.adres}" kaydı silinsin mi?`)) { await sil(x.k); listele(); } });
