@@ -9,8 +9,8 @@ const msg = (t) => { $('loadmsg').textContent = t; };
 const rnd = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 16807 + 11) % 2147483647) / 2147483647); };
 
 // ---------------------------------------------------------------- veri
-import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=10';
-const index = await (await fetch('./data/index.json?v=10')).json();
+import { sahaHazir, onizlemeKaydet, bloklarUret, catilarUret, kayitGuncelle } from './uret.js?v=11';
+const index = await (await fetch('./data/index.json?v=11')).json();
 const D0 = await sahaHazir();           // adres ekranı; veri hazır olunca devam eder (D0 = kayıttaki asıl veri)
 const D = { ...D0, report: structuredClone(D0.report) };   // çizim kopyası: aşağıda sadeleştirilir, kayıt bozulmaz
 msg('3B MODEL KURULUYOR');
@@ -57,7 +57,7 @@ function tex(name, srgb = true, rep = true) {
 msg('DOKULAR YÜKLENİYOR');
 const names = ['asfalt', 'cim', 'tugla', 'kiremit', 'arduaz', 'parke', 'siva', 'kabuk'];
 const TX = {};
-await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=10`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=10`, false).then((t) => (TX[n + 'N'] = t))]));
+await Promise.all(names.flatMap((n) => [tex(`./tex/${n}_d.jpg?v=11`).then((t) => (TX[n] = t)), tex(`./tex/${n}_n.jpg?v=11`, false).then((t) => (TX[n + 'N'] = t))]));
 const duz = (c) => { const k = document.createElement('canvas'); k.width = k.height = 4; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 4, 4); const t = new THREE.CanvasTexture(k); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const orthoTex = await new Promise((ok) => loader.load(D.ortho.url, (t) => { t.colorSpace = THREE.SRGBColorSpace; ok(t); }, undefined, () => ok(duz('#5c6650'))));   // yalnızca geniş alan tonu için
 const maskTex = duz('#fff');
@@ -141,13 +141,23 @@ function triangulate(ring, holes = []) {
 }
 function drape(soup, poly, off, scale, col, skirt = 0) {     // çokgeni araziye serer
   const { pts, tris } = triangulate(poly.ring, poly.holes || []);
-  for (const t of tris) {
-    const v = t.map((i) => P3(pts[i][0], pts[i][1], hAt(pts[i][0], pts[i][1]) + off)), u = t.map((i) => [pts[i][0] * scale, pts[i][1] * scale]);
+  // köprü tabliyesi: araziye inmez, iki ucundaki kotlar arasında düz uzanır
+  let zf = (x, y) => hAt(x, y) + off;
+  if (poly.bridge) { let best = null; const r = poly.ring;
+    for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) { const d = Math.hypot(r[i][0] - r[j][0], r[i][1] - r[j][1]); if (!best || d > best.d) best = { d, a: r[i], b: r[j] }; }
+    const ux = (best.b[0] - best.a[0]) / best.d, uy = (best.b[1] - best.a[1]) / best.d, tOf = (p) => ((p[0] - best.a[0]) * ux + (p[1] - best.a[1]) * uy) / best.d;
+    const uc = (lo, hi) => { const v = r.filter((p) => { const t = tOf(p); return t >= lo && t <= hi; }).map((p) => hAt(p[0], p[1])); return v.reduce((s, x) => s + x, 0) / v.length; };
+    const z0 = uc(-1, 0.12), z1 = uc(0.88, 2); zf = (x, y) => Math.max(hAt(x, y), z0 + (z1 - z0) * Math.min(1, Math.max(0, tOf([x, y])))) + off + 0.1; skirt = Math.max(skirt, 0.9); }
+  const yay = (A, B, C) => {                                // arazi 5 m'lik ızgara: uzun üçgenler bölünmezse yüzey araziye gömülür
+    const ab = Math.hypot(A[0] - B[0], A[1] - B[1]), bc = Math.hypot(B[0] - C[0], B[1] - C[1]), ca = Math.hypot(C[0] - A[0], C[1] - A[1]), m = Math.max(ab, bc, ca);
+    if (m > 4) { if (m === ab) { const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; yay(A, M, C); yay(M, B, C); } else if (m === bc) { const M = [(B[0] + C[0]) / 2, (B[1] + C[1]) / 2]; yay(A, B, M); yay(A, M, C); } else { const M = [(C[0] + A[0]) / 2, (C[1] + A[1]) / 2]; yay(A, B, M); yay(M, B, C); } return; }
+    const q = [A, B, C], v = q.map((p) => P3(p[0], p[1], zf(p[0], p[1]))), u = q.map((p) => [p[0] * scale, p[1] * scale]);
     const n = (v[1][0] - v[0][0]) * (v[2][2] - v[0][2]) - (v[1][2] - v[0][2]) * (v[2][0] - v[0][0]);
     n < 0 ? soup.tri(v[0], v[1], v[2], u[0], u[1], u[2], col) : soup.tri(v[0], v[2], v[1], u[0], u[2], u[1], col);
-  }
+  };
+  for (const t of tris) yay(pts[t[0]], pts[t[1]], pts[t[2]]);
   if (skirt) for (const r of [poly.ring, ...(poly.holes || [])]) for (let i = 0; i < r.length; i++) {
-    const a = r[i], b = r[(i + 1) % r.length], za = hAt(a[0], a[1]) + off, zb = hAt(b[0], b[1]) + off, l = Math.hypot(b[0] - a[0], b[1] - a[1]) * scale;
+    const a = r[i], b = r[(i + 1) % r.length], za = zf(a[0], a[1]), zb = zf(b[0], b[1]), l = Math.hypot(b[0] - a[0], b[1] - a[1]) * scale;
     const A = P3(a[0], a[1], za), B = P3(b[0], b[1], zb), A0 = P3(a[0], a[1], za - skirt), B0 = P3(b[0], b[1], zb - skirt);
     soup.quad(A, B, B0, A0, [0, 0], [l, 0], [l, 0.1], [0, 0.1], col); soup.quad(B, A, A0, B0, [l, 0], [0, 0], [0, 0.1], [l, 0.1], col);
   }
@@ -587,10 +597,19 @@ toggle('tPanel', (on) => ($('report').hidden = !on));
   const R = D.report, m = D.meta, s = R.sayilar;
   $('title').textContent = m.adres.split(',')[0]; $('subtitle').textContent = 'ADIM 1 · SAHA MODELİ';
   $('adres').textContent = `${m.adres} · ${m.lat.toFixed(5)}° K, ${m.lon.toFixed(5)}° D`;
-  const steps = [['1.1 Konum', 'bulundu'], ['1.2 Parsel', s['Parsel alanı']], ['1.3 Arazi', `kot farkı ${s['Arazi kot farkı']}`], ['1.4 Yollar', `${D.roads.length} yüzey`],
-    ['1.5 Zemin örtüsü', 'ortofoto'], ['1.6 Komşu yapılar', 'bu adımda çizilmiyor'], ['1.7 Yol yüzeyleri', `${D.sidewalks.length} kaldırım`],
-    ['1.8 Yeşil alanlar', 'çim'], ['1.9 Ağaçlar', 'son aşamada'], ['1.10 Gökyüzü ve güneş', 'gerçek konum']];
-  $('steps').innerHTML = steps.map(([a, b]) => `<li>${a}<span>${b}</span></li>`).join('');
+  const steps1 = [['1.1 Konum', 'bulundu'], ['1.2 Parsel', s['Parsel alanı']], ['1.3 Arazi', `kot farkı ${s['Arazi kot farkı']}`], ['1.4 Yollar', `${D.roads.length} yüzey`],
+    ['1.5 Zemin örtüsü', 'ortofoto'], ['1.6 Yol yüzeyleri', `${D.sidewalks.length} kaldırım`],
+    ['1.7 Yeşil alanlar', 'çim'], ['1.8 Gökyüzü ve güneş', 'gerçek konum']];
+  window.__panelAdim = (n) => {                             // rapor paneli açık adımı gösterir
+    let st = steps1;
+    if (n === 2 && D0.bloklar) { const B = D0.bloklar, c = D0.meta.cati || {};
+      st = [['2.1 Mevcut yapılar', `${B.length} blok`], ['2.2 Yükseklik', `${B.length - B.filter((b) => b.lidar).length} saçak kotu · ${B.filter((b) => b.lidar).length} LiDAR`],
+        ['2.3 Beşik çatı', c.besik ?? '–'], ['2.4 Kırma çatı', c.kirma ?? '–'], ['2.5 Tek eğimli çatı', c.tek ?? '–'], ['2.6 Düz çatı', c.duz ?? '–'],
+        ['2.7 Biçimi çıkarılamayan', `${c.belirsiz ?? '–'} · düz bırakıldı`], ['2.8 30 m² altı yapı', `${c.kucuk ?? '–'} · düz`], ['2.9 Hedef parseldeki yapı', `${B.filter((b) => b.mevcut).length} · bej`]]; }
+    $('adimBaslik').textContent = n === 2 ? 'Adım 2 · Bloklar' : 'Adım 1 · Saha';
+    $('steps').innerHTML = st.map(([x, y]) => `<li>${x}<span>${y}</span></li>`).join('');
+  };
+  window.__panelAdim(1);
   $('tests').innerHTML = R.tests.map(([a, ok, d]) => `<li class="${ok ? '' : 'fail'}">${a}<small>${d}</small></li>`).join('');
   $('nums').innerHTML = Object.entries(s).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('warn').innerHTML = R.uyarilar.map((w) => `<li>${w}</li>`).join('');
@@ -676,7 +695,7 @@ async function adimSec(n) {                              // Adım 2 = bloklar + 
   }
   if (blokMesh) blokMesh.visible = n === 2;
   bs.forEach((x, i) => x.setAttribute('aria-pressed', n === i + 1));
-  $('subtitle').textContent = ADIM_AD[n];
+  $('subtitle').textContent = ADIM_AD[n]; window.__panelAdim(n);
   if (D0.meta.adim !== n) { D0.meta.adim = n; kayitGuncelle(D0); }
   placeShadow && placeShadow(); setTimeout(onizle, 600);
 }

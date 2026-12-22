@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saha Modeli · Adım 1</title>
 <meta name="claude:search" content="Adres yazılınca çevresini resmi harita verisinden üreten 3B saha modeli. Arazi, yollar, ağaçlar ve gökyüzü döndürülüp yakınlaştırılarak incelenir; saat ve mevsim değiştirilir, parseller ve gri maket açılıp kapatılır. Koyu yeşil ve krem panelli bir 3B görüntüleyici; site model, saha maketi, çevre modeli olarak da bilinir.">
-<link rel="stylesheet" href="./style.css?v=10">
+<link rel="stylesheet" href="./style.css?v=11">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
@@ -35,7 +35,7 @@
 </nav>
 
 <aside id="report" class="panel">
-  <h2>Adım 1 · Saha</h2>
+  <h2 id="adimBaslik">Adım 1 · Saha</h2>
   <p id="adres" class="adres"></p>
   <ol id="steps" class="steps"></ol>
   <h3>Otomatik testler</h3>
@@ -63,7 +63,7 @@
 <div id="adimDurum" role="status" hidden></div>
 <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır</div>
 
-<script type="module" src="./app.js?v=10"></script>
+<script type="module" src="./app.js?v=11"></script>
 
 <div id="baslangic">
   <main id="ana" hidden>
