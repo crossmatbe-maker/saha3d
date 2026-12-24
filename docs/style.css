@@ -157,3 +157,10 @@ dt{color:#6a766f}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #sForm input{flex:1;min-width:0;font-size:13px;padding:9px 10px;border-radius:5px;border:1px solid #cfd0c6;background:#fff}
 #sForm button{background:var(--dark);color:#fff;font-size:12px;padding:9px 12px;border-radius:5px}
 @media (min-width:861px) and (max-width:1320px){nav{max-width:calc(100vw - 2*var(--pad) - 232px)}}
+#pKatman select{max-width:118px}
+#pKatman select.boy{max-width:62px}
+#proje .boya{display:flex;gap:6px;margin-top:8px}
+#proje .boya select{flex:1;min-width:0;font-size:12px;padding:8px;border-radius:5px;border:1px solid #cfd0c6;background:#fff}
+#proje .boya button{font-size:12px;padding:8px 10px;border-radius:5px;background:#e8e9df;color:#1d2a24}
+#proje .boya button[aria-pressed=true]{background:var(--dark);color:#fff}
+#proje .boya button:disabled{opacity:.4}

@@ -57,17 +57,18 @@ export function dxfCoz(text) {
   const kat = new Map();                                     // ad -> { cizgi: [[pts]], halka: [[pts]] }
   const K = (ad) => { let k = kat.get(ad); if (!k) kat.set(ad, (k = { yol: [] })); return k; };
   const sayac = { atlanan: {} };
-  const yaz = (ad, pts, xf, kapat) => {
+  let taramaNo = 0;
+  const yaz = (ad, pts, xf, kapat, grup = 0) => {
     if (pts.length < 2) return; const o = new Array(pts.length);
     for (let k = 0; k < pts.length; k++) { const p = pts[k]; o[k] = [xf[0] * p[0] + xf[2] * p[1] + xf[4], xf[1] * p[0] + xf[3] * p[1] + xf[5]]; }
     if (kapat && !kapali(o)) o.push(o[0].slice());
     for (const p of o) if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
-    K(ad).yol.push(o);
+    o.grup = grup; K(ad).yol.push(o);
   };
   const al = (g) => { const m = {}; for (let k = 0; k < g.length; k += 2) if (m[g[k]] === undefined) m[g[k]] = g[k + 1]; return m; };
   const tarama = (g, ad, xf) => {                           // HATCH sınır yolları
     let k = g.indexOf(91); while (k >= 0 && k % 2) k = g.indexOf(91, k + 1); if (k < 0) return;
-    const n = +g[k + 1]; k += 2;
+    const n = +g[k + 1], no = ++taramaNo; k += 2;
     for (let y = 0; y < n && k < g.length; y++) {
       while (k < g.length && g[k] !== 92) { if (g[k] === 75) return; k += 2; } if (k >= g.length) return;
       const bay = +g[k + 1]; k += 2; const pts = []; let tamam = true;
@@ -85,7 +86,7 @@ export function dxfCoz(text) {
           else tamam = false;                                   // elips ve spline kenarlı tarama atlanır
         }
       }
-      if (tamam && pts.length >= 3) yaz(ad, pts, xf, true); else if (!tamam) sayac.atlanan.HATCH = (sayac.atlanan.HATCH || 0) + 1;
+      if (tamam && pts.length >= 3) yaz(ad, pts, xf, true, no); else if (!tamam) sayac.atlanan.HATCH = (sayac.atlanan.HATCH || 0) + 1;
     }
   };
   const ciz = (x, xf, ustKat, derin) => {
@@ -127,10 +128,10 @@ export function dxfCoz(text) {
   if (!birim || cap * birim < 8 || cap * birim > 6000) { birim = cap > 20000 ? 0.001 : cap > 2000 ? 0.01 : 1; birimKaynak = 'tahmin'; }
   const katmanlar = [...kat.entries()].map(([ad, k]) => {
     let n = 0; for (const y of k.yol) n += y.length - 1;
-    const seg = new Float32Array(n * 4), halka = []; let j = 0;
+    const seg = new Float32Array(n * 4), halka = [], grup = []; let j = 0;
     for (const y of k.yol) { for (let s = 1; s < y.length; s++) { seg[j++] = y[s - 1][0] - o[0]; seg[j++] = y[s - 1][1] - o[1]; seg[j++] = y[s][0] - o[0]; seg[j++] = y[s][1] - o[1]; }
-      if (kapali(y)) { const h = new Float32Array((y.length - 1) * 2); for (let s = 0; s < y.length - 1; s++) { h[2 * s] = y[s][0] - o[0]; h[2 * s + 1] = y[s][1] - o[1]; } halka.push(h); } }
-    return { ad, n, seg, halka, kapali: !!(katTablo[ad] && katTablo[ad].kapali) };
+      if (kapali(y)) { const h = new Float32Array((y.length - 1) * 2); for (let s = 0; s < y.length - 1; s++) { h[2 * s] = y[s][0] - o[0]; h[2 * s + 1] = y[s][1] - o[1]; } halka.push(h); grup.push(y.grup); } }
+    return { ad, n, seg, halka, grup, kapali: !!(katTablo[ad] && katTablo[ad].kapali) };
   }).filter((k) => k.n).sort((a, b) => b.n - a.n);
   return { o, cap, birim, birimKaynak, insunits: ins, katmanlar, nseg, uzak, atlanan: sayac.atlanan };
 }

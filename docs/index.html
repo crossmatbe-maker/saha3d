@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Saha Modeli · Adım 1</title>
 <meta name="claude:search" content="Adres yazılınca çevresini resmi harita verisinden üreten 3B saha modeli. Arazi, yollar, ağaçlar ve gökyüzü döndürülüp yakınlaştırılarak incelenir; saat ve mevsim değiştirilir, parseller ve gri maket açılıp kapatılır. Koyu yeşil ve krem panelli bir 3B görüntüleyici; site model, saha maketi, çevre modeli olarak da bilinir.">
-<link rel="stylesheet" href="./style.css?v=18">
+<link rel="stylesheet" href="./style.css?v=19">
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head>
 <body>
@@ -77,6 +77,10 @@
     <div class="satir ikincil"><button id="pTasi" aria-pressed="false">Taşı</button><button id="pHizala" aria-pressed="false">İki noktayla oturt</button><button id="pOrtala">Ortala</button></div>
     <h3>Katmanlar</h3>
     <ul id="pKatman"></ul>
+    <h3>Saha düzeni</h3>
+    <p id="pDuzen" class="not"></p>
+    <div class="boya"><select id="pBoyaRol" aria-label="Alan türü"><option value="yol">Yol / otopark</option><option value="klinker">Klinker yol</option><option value="teras">Teras</option><option value="cim">Çim</option><option value="bina">Bina</option><option value="bos">Boş bırak</option></select><button id="pBoya" aria-pressed="false">Alan boya</button><button id="pBoyaSil" title="Elle yapılan boyamaları sil">Sıfırla</button></div>
+    <p class="not">Alanlar plandaki kapalı çizgilerden gelir. Eksik ya da yanlış olanı seçip planın üstünde tıklayarak düzeltin.</p>
     <h3>Binalar</h3>
     <p class="not">Taban izi plandan gelir. Kat sayısı ve çatı vaziyet planında olmadığı için burada seçilir.</p>
     <p id="pBos" class="bos"></p>
@@ -102,7 +106,7 @@
 <div id="adimDurum" role="status" hidden></div>
 <div id="hint">Sürükle: döndür · Tekerlek: yakınlaş · Sağ tık: kaydır</div>
 
-<script type="module" src="./app.js?v=18"></script>
+<script type="module" src="./app.js?v=19"></script>
 
 <div id="baslangic">
   <main id="ana" hidden>
